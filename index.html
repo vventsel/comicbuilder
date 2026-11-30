@@ -1040,7 +1040,7 @@ function openEdit(n){
       say('Готовлю правку…');
       const en=await toEnglish(txt);
       let refs=[n.img];if($('#eref')&&$('#eref').checked)refs=refs.concat(refsFor(n).filter(x=>x!==n.img));
-      const url=await generate('Edit the first reference image: '+en+'. Keep everything else the same: characters, faces, outfits, location, lighting, art style. No text, no letters.',r,s=>say('Wiro: '+s+'…'),refs);
+      const url=await generate('Edit the first reference image: '+en+'. Keep everything else the same: characters, faces, outfits, location, lighting, art style. No text, no letters.',r,s=>say('Wiro: '+s+'…'),refs,n);
       say('Забираю картинку…');
       const id=await loadImg(await fetchImg(url),url);
       snap();pushHist(n);Object.assign(n,{img:id,fit:'cover',z:1,cx:.5,cy:.5});save();
@@ -1064,9 +1064,10 @@ const imgModel=()=>(wcfg().model||IMG_DEF).trim().replace(/^\/+|\/+$/g,'');
 const txtModel=()=>(wcfg().tmodel||TXT_DEF).trim().replace(/^\/+|\/+$/g,'');
 {const c=wcfg();if(!c.mig1){if(!c.model||c.model==='google/nano-banana')c.model=IMG_DEF;c.mig1=1;wput(c)}}
 const STN={task_queue:'в очереди',task_accept:'принято',task_assign:'запускаю',task_start:'работает',task_output:'работает',task_end:'почти готово',task_postprocess_start:'почти готово'};
-async function runTask(model,body,onStatus,maxPolls=150){
-  const run=await wiro('/Run/'+model,body);
-  const tok=run.socketaccesstoken,tid=run.taskid;
+async function runTask(model,body,onStatus,maxPolls=150,onStart,resume){
+  let tok,tid;
+  if(resume){tok=resume.tok;tid=resume.tid}
+  else{const run=await wiro('/Run/'+model,body);tok=run.socketaccesstoken;tid=run.taskid;if(onStart)onStart(tok,tid)}
   for(let i=0;i<maxPolls;i++){
     await sleep(i<3?1500:2500);
     const d=await wiro('/Task/Detail',tok?{tasktoken:tok}:{taskid:tid}),t=(d.tasklist||[])[0];if(!t)continue;
@@ -1085,14 +1086,19 @@ function imgBody(model,prompt,r){
     while(w*h>4624220){w-=16;h=Math.round(w*r/16)*16}
     return{prompt,width:w,height:h}}
   return{prompt,aspectRatio:nearAR(r)}}
-async function generate(prompt,r,onStatus,refs){
+async function generate(prompt,r,onStatus,refs,n){
   const m=imgModel(),body=imgBody(m,prompt,r),R=(refs||[]).map(id=>IM[id]).filter(Boolean).slice(0,6);
+  const onStart=n?(tok,tid)=>{n.pend={tok,tid};flush()}:null;
   let t;
-  if(!R.length)t=await runTask(m,body,onStatus);
+  try{
+  if(n&&n.pend)t=await runTask(m,null,onStatus,150,null,n.pend);
+  else if(!R.length)t=await runTask(m,body,onStatus,150,onStart);
   else{
     const urls=R.map(x=>x.src).filter(Boolean);
-    if(urls.length===R.length){try{t=await runTask(m,{...body,inputImage:urls.length===1?urls[0]:urls},onStatus)}catch(e){if(/ключ|прокси|браузера/i.test(e.message||''))throw e}}
-    if(!t){const fd=new FormData();for(const k in body)fd.append(k,String(body[k]));R.forEach((x,i)=>fd.append('inputImage',x.blob,'ref'+i+'.jpg'));t=await runTask(m,fd,onStatus)}}
+    if(urls.length===R.length){try{t=await runTask(m,{...body,inputImage:urls.length===1?urls[0]:urls},onStatus,150,onStart)}catch(e){if(/ключ|прокси|браузера|Сервер|пароль/i.test(e.message||''))throw e}}
+    if(!t){const fd=new FormData();for(const k in body)fd.append(k,String(body[k]));R.forEach((x,i)=>fd.append('inputImage',x.blob,'ref'+i+'.jpg'));t=await runTask(m,fd,onStatus,150,onStart)}}
+  }catch(e){if(n&&!/Сервер не отвечает/.test(e.message||'')){n.pend=null;save()}throw e}
+  if(n){n.pend=null;save()}
   const u=findUrl(t.outputs);if(!u)throw new Error('Wiro не вернул картинку');return u}
 function llmText(t){
   let s='';const pick=x=>{if(x==null)return'';if(typeof x==='string')return x;if(typeof x==='object')return pick(x.answer!=null?x.answer:x.content!=null?x.content:x.raw!=null?x.raw:x.text);return''};
@@ -1103,8 +1109,13 @@ function parseJSON(s){
   s=s.replace(/```(?:json)?/gi,'');const a=s.indexOf('{'),b=s.lastIndexOf('}');
   if(a<0||b<a)throw new Error('Модель ответила не в том формате. Попробуйте ещё раз');
   try{return JSON.parse(s.slice(a,b+1))}catch(e){throw new Error('Модель ответила с ошибкой в формате. Попробуйте ещё раз')}}
-async function llmJSON(prompt,onStatus){
-  const t=await runTask(txtModel(),{prompt,enableThinking:'false'},onStatus,240);
+async function llmJSON(prompt,onStatus,pend){
+  const st=S&&S.story;let t;
+  try{
+    if(pend&&pend.tok)t=await runTask(null,null,onStatus,240,null,pend);
+    else t=await runTask(txtModel(),{prompt,enableThinking:'false'},onStatus,240,pend&&st?(tok,tid)=>{st.pending={...pend,tok,tid};flush()}:null);
+  }catch(e){if(st&&!/Сервер не отвечает/.test(e.message||'')){st.pending=null;save()}throw e}
+  if(st){st.pending=null;save()}
   const txt=llmText(t);if(!txt)throw new Error('Модель вернула пустой ответ');
   return parseJSON(txt)}
 function openGen(n){
@@ -1121,7 +1132,7 @@ function openGen(n){
   $('#gs').onclick=e=>{const b=e.target.closest('[data-s]');if(!b)return;st=+b.dataset.s;$('#gs').querySelectorAll('.chip').forEach(x=>x.classList.toggle('on',x===b))};
   $('#gcfg').onclick=()=>openWset(()=>openGen(n));
   $('#gg').onclick=async()=>{
-    const txt=$('#gp').value.trim();if(!txt){$('#gp').focus();return}
+    const txt=$('#gp').value.trim()||(n.pend?n.prompt||'resume':'');if(!txt){$('#gp').focus();return}
     const useRef=!!($('#gref')&&$('#gref').checked);
     const cc=wcfg();if(!n.sid){cc.style=st;wput(cc)}n.prompt=txt;
     const prompt=GSTY[st][1]?txt+'. '+GSTY[st][1]+'. No text, no speech balloons, no letters.':txt;
@@ -1130,7 +1141,7 @@ function openGen(n){
     say('Отправляю в Wiro…');
     try{
       const refs=useRef?refsFor(n):[];
-      const url=await generate(prompt+(refs.length?'. Keep the same characters, outfits and location as in the reference images.':''),r,s=>say('Wiro: '+s+'…'),refs);
+      const url=await generate(prompt+(refs.length?'. Keep the same characters, outfits and location as in the reference images.':''),r,s=>say('Wiro: '+s+'…'),refs,n);
       say('Забираю картинку…');
       const blob=await fetchImg(url),id=await loadImg(blob,url);
       if(n.img)pushHist(n);
@@ -1140,7 +1151,8 @@ function openGen(n){
       toast('Картинка готова');
     }catch(e){const m=(e&&e.message)||'Не получилось';const el=$('#gstat');if(el&&sheet.classList.contains('open'))el.textContent=m;else toast(m,5000)}
     finally{genBusy=false;const b=$('#gg');if(b)b.disabled=false}};
-  setTimeout(()=>{const t=$('#gp');if(t&&!t.value)t.focus()},60);
+  if(n.pend&&!genBusy){$('#gstat').textContent='Забираю незавершённую генерацию…';setTimeout(()=>$('#gg').click(),50)}
+  setTimeout(()=>{const t=$('#gp');if(t&&!t.value&&!n.pend)t.focus()},60);
 }
 function openWset(after){
   const c=wcfg();
@@ -1173,8 +1185,9 @@ let storyBusy=false;
 function sStat(t){const el=$('#sst');if(!el)return;el.textContent=t||'';el.classList.toggle('on',!!t)}
 function charsBlock(st){return st.chars.map(c=>`${c.name}: ${c.look}`).join('\n')}
 function outlineCtx(st){return st.pages.map(p=>`${p.n}. ${p.goal}`).join('\n')}
-async function makeOutline(count){
-  const st=storyOf(S),start=st.pages.length+1,cont=st.pages.length>0;
+async function makeOutline(count,resume){
+  const st=storyOf(S),cont=st.pages.length>0;let start=st.pages.length+1;
+  if(resume){count=resume.count;start=resume.start}
   const last=st.pages[st.pages.length-1];
   const prompt=`Ты сценарист комиксов. Отвечай только JSON без пояснений и без markdown.
 Идея комикса:
@@ -1187,7 +1200,7 @@ ${cont&&st.chars.length?`Уже известные персонажи (не ме
 Опиши по-английски одной строкой внешность каждого персонажа для генератора картинок (возраст, лицо, волосы, телосложение, одежда) и стиль рисовки.
 Формат ответа:
 {"style_en":"...","characters":[{"name":"Имя","look_en":"..."}],"pages":[{"n":${start},"goal":"..."}]}`;
-  const j=await llmJSON(prompt,s=>sStat('План: '+s+'…'));
+  const j=await llmJSON(prompt,s=>sStat('План: '+s+'…'),resume||{kind:'outline',count,start});
   if(!st.styleEn&&j.style_en)st.styleEn=String(j.style_en);
   for(const c of(Array.isArray(j.characters)?j.characters:[])){
     const name=String(c&&c.name||'').trim();if(!name)continue;
@@ -1196,7 +1209,7 @@ ${cont&&st.chars.length?`Уже известные персонажи (не ме
   (Array.isArray(j.pages)?j.pages:[]).slice(0,count).forEach((p,i)=>{const sp={id:uid(),n:start+i,goal:String(p&&p.goal||''),panels:null,pid:null};st.pages.push(sp);added.push(sp)});
   if(!added.length)throw new Error('Модель не вернула страницы. Попробуйте ещё раз');
   save();return added}
-async function writePage(sp){
+async function writePage(sp,resume){
   const st=storyOf(S),i=st.pages.indexOf(sp),prev=st.pages[i-1];
   const prompt=`Ты сценарист комиксов. Отвечай только JSON без пояснений и без markdown. Пиши по-русски, кроме поля prompt.
 Идея комикса:
@@ -1217,7 +1230,7 @@ ${prev&&prev.panels?`Предыдущая страница ${prev.n}, кадры
 - "chars": где стоит каждый персонаж в кадре, {"Имя":"left"|"center"|"right"}
 - "lines": реплики в порядке чтения, от 0 до 3, короткие: [{"who":"Имя или narrator","text":"...","type":"speech"|"thought"|"shout"|"whisper"|"caption"}]
 Формат ответа: {"panels":[{"size":"normal","scene":"...","prompt":"...","loc":"кафе","chars":{},"lines":[]}]}`;
-  const j=await llmJSON(prompt,s=>sStat(`Страница ${sp.n}: ${s}…`));
+  const j=await llmJSON(prompt,s=>sStat(`Страница ${sp.n}: ${s}…`),resume||{kind:'page',spId:sp.id});
   const pn=(Array.isArray(j.panels)?j.panels:[]).slice(0,8).map(p=>({id:uid(),size:p&&p.size==='wide'?'wide':'normal',scene:String(p&&p.scene||''),prompt:String(p&&p.prompt||''),loc:String(p&&p.loc||''),chars:p&&typeof p.chars==='object'&&p.chars?p.chars:{},lines:(Array.isArray(p&&p.lines)?p.lines:[]).map(l=>({who:String(l&&l.who||''),text:String(l&&l.text||''),type:BTK.includes(l&&l.type)?l.type:'speech'})).filter(l=>l.text.trim())}));
   if(!pn.length)throw new Error('Модель не вернула кадры. Попробуйте ещё раз');
   sp.panels=pn;save()}
@@ -1250,11 +1263,11 @@ function refsFor(n,page){
   return[...new Set(out)].slice(0,6)}
 async function drawPage(sp){
   const page=S.pages.find(p=>p.id===sp.pid)||buildPage(sp);
-  const L=layout(page),todo=L.panels.filter(q=>q.n.sid&&!q.n.img&&(q.n.prompt||'').trim());let ok=0,fail=0,lastErr='';
+  const L=layout(page),todo=L.panels.filter(q=>q.n.sid&&(q.n.pend||!q.n.img)&&(q.n.prompt||'').trim());let ok=0,fail=0,lastErr='';
   for(const [k,q] of todo.entries()){
     try{
       sStat(`Страница ${sp.n}: картинка ${k+1} из ${todo.length}…`);
-      const refs=refsFor(q.n,page),url=await generate(q.n.prompt+(refs.length?'. Keep the same characters, outfits and location as in the reference images.':''),q.h/q.w,s=>sStat(`Страница ${sp.n}: картинка ${k+1} из ${todo.length}${refs.length?' (референсов: '+refs.length+')':''}, ${s}…`),refs);
+      const refs=refsFor(q.n,page),url=await generate(q.n.prompt+(refs.length?'. Keep the same characters, outfits and location as in the reference images.':''),q.h/q.w,s=>sStat(`Страница ${sp.n}: картинка ${k+1} из ${todo.length}${refs.length?' (референсов: '+refs.length+')':''}, ${s}…`),refs,q.n);
       const id=await loadImg(await fetchImg(url),url);Object.assign(q.n,{img:id,fit:'cover',z:1,cx:.5,cy:.5});
       placePanel(q);ok++;save();storyView();
     }catch(e){fail++;lastErr=e&&e.message||'';if(/ключ|прокси|браузера/i.test(lastErr))break}
@@ -1332,7 +1345,16 @@ function storyView(){
       else if(a==='delp'){if(!b.dataset.sure){b.dataset.sure=1;b.textContent='Точно? Нажмите ещё раз';return}st.pages.splice(st.pages.indexOf(sp),1);st.pages.forEach((p,k)=>p.n=k+1);save();storyView()}
     })});
 }
-function showStory(){if(!S)return;['home','app'].forEach(v=>$('#'+v).classList.remove('on'));$('#story').classList.add('on');storyView()}
+function showStory(){if(!S)return;['home','app'].forEach(v=>$('#'+v).classList.remove('on'));$('#story').classList.add('on');storyView();resumeStory()}
+function resumeStory(){
+  const st=S&&S.story,p=st&&st.pending;if(!p||storyBusy)return;
+  busy(async()=>{
+    sStat('Забираю ответ модели после перезапуска…');
+    if(p.kind==='outline')await makeOutline(p.count,p);
+    else if(p.kind==='page'){const sp=st.pages.find(x=>x.id===p.spId);if(sp)await writePage(sp,p);else{st.pending=null;save()}}
+    storyView();
+    for(const sp of st.pages.filter(x=>!x.panels)){await writePage(sp);storyView()}
+    toast('Сценарий готов. Проверьте и утвердите')})}
 function showEditor(){$('#story').classList.remove('on');$('#app').classList.add('on');sel=null;selB=null;render()}
 $('#sback').onclick=showEditor;
 
@@ -1366,7 +1388,8 @@ function openProject(id){
   S.pages.forEach(pp=>leaves(pp.root).forEach(n=>{n.bal=n.bal||[]}));
   undoS=[];redoS=[];sel=null;selB=null;preview=false;
   DOM.forEach(d=>d.el.remove());DOM.clear();
-  $('#home').classList.remove('on');$('#app').classList.add('on');render()}
+  $('#home').classList.remove('on');$('#app').classList.add('on');render();
+  if(!INCLAUDE&&S.story&&S.story.pending){toast('Есть незавершённая задача, забираю результат');showStory()}}
 function askName(title,val,okText,cb){
   openSheet(`<h3>${title}</h3><div class="fld"><input type="text" id="nm" maxlength="60" value="${esc(val)}" placeholder="Название"></div><button class="btn" id="nmok">${okText}</button><button class="btn sec" data-close>Отмена</button>`);
   const i=$('#nm');setTimeout(()=>{i.focus();i.select()},60);
