@@ -1008,7 +1008,7 @@ async function wiro(path,body){
   const c=wcfg(),srv=wbase(c),base=srv||'https://api.wiro.ai/v1',h={'Content-Type':'application/json'};
   if(srv){if(c.pass)h['x-app-pass']=c.pass}else{if(!c.key)throw new Error('Добавьте ключ Wiro в настройках');h['x-api-key']=c.key.trim();if(c.secret){const n=String(Date.now());h['x-nonce']=n;h['x-signature']=await hmacHex(c.key.trim(),c.secret.trim()+n)}}
   const isForm=body instanceof FormData;if(isForm)delete h['Content-Type'];
-  let r;try{r=await fetch(base+path,{method:'POST',headers:h,body:isForm?body:JSON.stringify(body)})}catch(e){throw new Error(srv?'Сервер не отвечает, проверьте интернет':'Wiro не принимает запросы прямо из браузера. Нужен прокси, см. настройки')}
+  let r;try{r=path.startsWith('/Run')?(navigator.onLine===false&&await waitOnline(0),await fetch(base+path,{method:'POST',headers:h,body:isForm?body:JSON.stringify(body)})):await netRetry(()=>fetch(base+path,{method:'POST',headers:h,body:isForm?body:JSON.stringify(body)}),10)}catch(e){throw new Error(srv?'Сервер не отвечает, проверьте интернет':'Wiro не принимает запросы прямо из браузера. Нужен прокси, см. настройки')}
   const j=await r.json().catch(()=>null);
   if(r.status===401&&srv)throw new Error('Неверный пароль приложения. Введите его в настройках');
   if(j&&j.result===false){const e=(j.errors||[])[0];throw new Error('Wiro ('+r.status+'): '+(e&&(e.message||e.msg)||JSON.stringify(e)||'ошибка'))}
@@ -1018,9 +1018,13 @@ const ARS=[['1:1',1],['4:5',1.25],['3:4',4/3],['2:3',1.5],['9:16',16/9],['5:4',.
 const nearAR=r=>ARS.reduce((a,b)=>Math.abs(Math.log(b[1]/r))<Math.abs(Math.log(a[1]/r))?b:a)[0];
 const GSTY=[['Комикс','comic book illustration, bold ink outlines, flat colors, halftone shading'],['Манга','black and white manga panel, screentone, dynamic ink lines'],['Нуар','noir comic art, high contrast black and white, dramatic shadows'],['Акварель','soft watercolor storybook illustration'],['Фото','cinematic photo, natural light'],['Без стиля','']];
 function findUrl(o){if(!o)return null;if(typeof o==='string')return/^https?:\/\//.test(o)&&/\.(png|jpe?g|webp)(\?|$)/i.test(o)?o:null;if(Array.isArray(o)){for(const x of o){const u=findUrl(x);if(u)return u}return null}if(typeof o==='object'){if(typeof o.url==='string')return o.url;for(const k in o){const u=findUrl(o[k]);if(u)return u}}return null}
-async function fetchImg(url){
+const isNet=e=>e&&(e.name==='TypeError'||/Сервер не отвечает|Failed to fetch|Load failed|network|сеть/i.test(e.message||''));
+function waitOnline(ms){return new Promise(r=>{if(navigator.onLine!==false)return setTimeout(r,ms);const on=()=>{window.removeEventListener('online',on);setTimeout(r,800)};window.addEventListener('online',on);setTimeout(()=>{window.removeEventListener('online',on);r()},60000)})}
+async function netRetry(fn,tries=8){let last;for(let i=0;i<tries;i++){try{return await fn()}catch(e){last=e;if(!isNet(e))throw e;if(typeof sStat==='function'&&navigator.onLine===false)sStat('Нет интернета, жду подключения…');await waitOnline(Math.min(15000,1500*(i+1)))}}throw last}
+async function fetchImg(url){return netRetry(()=>fetchImg0(url),10)}
+async function fetchImg0(url){
   const c0=wcfg(),px=wbase(c0);
-  if(px){const r=await fetch(px+'/file?u='+encodeURIComponent(url),{headers:c0.pass?{'x-app-pass':c0.pass}:{}});if(r.ok)return await r.blob();throw new Error('Прокси не отдал картинку')}
+  if(px){const r=await fetch(px+'/file?u='+encodeURIComponent(url),{headers:c0.pass?{'x-app-pass':c0.pass}:{}});if(r.ok)return await r.blob();if(r.status>=500)throw new TypeError('network');throw new Error('Сервер не отдал картинку ('+r.status+')')}
   try{const r=await fetch(url);if(r.ok)return await r.blob()}catch(e){}
   const el=await new Promise((res,rej)=>{const i=new Image();i.crossOrigin='anonymous';i.onload=()=>res(i);i.onerror=rej;i.src=url});
   const c=document.createElement('canvas');c.width=el.naturalWidth;c.height=el.naturalHeight;c.getContext('2d').drawImage(el,0,0);
@@ -1051,7 +1055,7 @@ function openEdit(n){
       let refs=[n.img];if($('#eref')&&$('#eref').checked)refs=refs.concat(refsFor(n).filter(x=>x!==n.img));
       const url=await generate('Edit the first reference image: '+en+'. Keep everything else the same: characters, faces, outfits, location, lighting, art style. No text, no letters.',r,s=>say('Wiro: '+s+'…'),refs,n);
       say('Забираю картинку…');
-      const id=await loadImg(await fetchImg(url),url);
+      const id=await loadImg(await fetchImg(url),url);genDone(n);
       snap();pushHist(n);Object.assign(n,{img:id,fit:'cover',z:1,cx:.5,cy:.5});save();
       if(sheet.classList.contains('open'))closeSheet();
       if(S&&find(n.id)){sel=n.id;selB=null;render()}toast('Правка готова. Прошлая версия сохранена');
@@ -1098,6 +1102,7 @@ function imgBody(model,prompt,r){
 async function generate(prompt,r,onStatus,refs,n){
   const m=imgModel(),body=imgBody(m,prompt,r),R=(refs||[]).map(id=>IM[id]).filter(Boolean).slice(0,6);
   const onStart=n?(tok,tid)=>{n.pend={tok,tid};flush()}:null;
+  if(n&&n.pendUrl)return n.pendUrl;
   let t;
   try{
   if(n&&n.pend)t=await runTask(m,null,onStatus,150,null,n.pend);
@@ -1107,8 +1112,10 @@ async function generate(prompt,r,onStatus,refs,n){
     if(urls.length===R.length){try{t=await runTask(m,{...body,inputImage:urls.length===1?urls[0]:urls},onStatus,150,onStart)}catch(e){if(/ключ|прокси|браузера|Сервер|пароль/i.test(e.message||''))throw e}}
     if(!t){const fd=new FormData();for(const k in body)fd.append(k,String(body[k]));R.forEach((x,i)=>fd.append('inputImage',x.blob,'ref'+i+'.jpg'));t=await runTask(m,fd,onStatus,150,onStart)}}
   }catch(e){if(n&&!/Сервер не отвечает/.test(e.message||'')){n.pend=null;save()}throw e}
-  if(n){n.pend=null;save()}
-  const u=findUrl(t.outputs);if(!u)throw new Error('Wiro не вернул картинку');return u}
+  const u=findUrl(t.outputs);if(!u){if(n){n.pend=null;save()}throw new Error('Wiro не вернул картинку')}
+  if(n){n.pendUrl=u;flush()}
+  return u}
+const genDone=n=>{if(n){n.pend=null;n.pendUrl=null}};
 function llmText(t){
   let s='';const pick=x=>{if(x==null)return'';if(typeof x==='string')return x;if(typeof x==='object')return pick(x.answer!=null?x.answer:x.content!=null?x.content:x.raw!=null?x.raw:x.text);return''};
   if(Array.isArray(t.outputs))for(const o of t.outputs)s+=pick(o);
@@ -1152,7 +1159,7 @@ function openGen(n){
       const refs=useRef?refsFor(n):[];
       const url=await generate(prompt+(refs.length?'. Keep the same characters, outfits and location as in the reference images.':''),r,s=>say('Wiro: '+s+'…'),refs,n);
       say('Забираю картинку…');
-      const blob=await fetchImg(url),id=await loadImg(blob,url);
+      const blob=await fetchImg(url),id=await loadImg(blob,url);genDone(n);
       if(n.img)pushHist(n);
       snap();Object.assign(n,{img:id,fit:'cover',z:1,cx:.5,cy:.5});save();
       if(sheet.classList.contains('open'))closeSheet();
@@ -1292,15 +1299,16 @@ function refsFor(n,page){
   return[...new Set(out)].slice(0,6)}
 async function drawPage(sp){
   const page=S.pages.find(p=>p.id===sp.pid)||buildPage(sp);
-  const L=layout(page),todo=L.panels.filter(q=>q.n.sid&&(q.n.pend||!q.n.img)&&(q.n.prompt||'').trim());let ok=0,fail=0,lastErr='';
+  const L=layout(page),todo=L.panels.filter(q=>q.n.sid&&(q.n.pend||q.n.pendUrl||!q.n.img)&&(q.n.prompt||'').trim());let ok=0,fail=0,lastErr='',lost=[];
   for(const [k,q] of todo.entries()){
     try{
       sStat(`Страница ${sp.n}: картинка ${k+1} из ${todo.length}…`);
       const refs=refsFor(q.n,page),url=await generate(q.n.prompt+(refs.length?'. Keep the same characters, outfits and location as in the reference images.':''),q.h/q.w,s=>sStat(`Страница ${sp.n}: картинка ${k+1} из ${todo.length}${refs.length?' (референсов: '+refs.length+')':''}, ${s}…`),refs,q.n);
-      const id=await loadImg(await fetchImg(url),url);Object.assign(q.n,{img:id,fit:'cover',z:1,cx:.5,cy:.5});
+      const id=await loadImg(await fetchImg(url),url);genDone(q.n);Object.assign(q.n,{img:id,fit:'cover',z:1,cx:.5,cy:.5});
       placePanel(q);ok++;save();storyView();
-    }catch(e){fail++;lastErr=e&&e.message||'';if(/ключ|прокси|браузера/i.test(lastErr))break}
+    }catch(e){fail++;lastErr=e&&e.message||'';if(q.n.pend||q.n.pendUrl)lost.push(k+1);if(/ключ|прокси|браузера|пароль/i.test(lastErr))break}
   }
+  if(lost.length)lastErr=`Кадр ${lost.join(', ')} уже нарисован в Wiro, но не загрузился (связь). Нажмите «Утвердить и дорисовать», он заберётся без повторной оплаты.`;
   return{ok,fail,lastErr,total:todo.length}}
 async function busy(fn){
   if(storyBusy){toast('Подождите, предыдущая задача ещё идёт');return}
@@ -1383,7 +1391,7 @@ function storyView(){
       else if(a==='go')busy(async()=>{
         if(!sp.panels.some(p=>p.prompt.trim()))throw new Error('Заполните промпт хотя бы у одного кадра');
         buildPage(sp);const r=await drawPage(sp);
-        if(r.fail)toast(`Нарисовано ${r.ok} из ${r.total}. ${r.lastErr}`,7000);
+        if(r.fail)toast(`Нарисовано ${r.ok} из ${r.total}. ${r.lastErr}`,9000);
         else{const i=S.pages.findIndex(p=>p.id===sp.pid);if(i>=0){S.cur=i;storyBusy=false;sStat('');showEditor();toast('Страница готова. Проверьте кадры и реплики')}}});
       else if(a==='build'){const pg2=buildPage(sp);toast('Страница собрана');storyView();void pg2}
       else if(a==='draw')busy(async()=>{const r=await drawPage(sp);
@@ -1400,7 +1408,7 @@ async function genHero(c,extra){
   const refs=extra&&c.ref?[c.ref]:[];
   const prompt=extra?`Edit the first reference image: ${await toEnglish(extra)}. Keep the same character design, plain background and art style. No text.`:heroPrompt(c);
   const url=await generate(prompt,4/3,s=>sStat(`Эталон: ${c.name}, ${s}…`),refs,c);
-  const id=await loadImg(await fetchImg(url),url);
+  const id=await loadImg(await fetchImg(url),url);genDone(c);
   if(c.ref){c.hist=c.hist||[];c.hist.push(c.ref);if(c.hist.length>6)c.hist.shift()}
   c.ref=id;c.ok=false;save()}
 function openHeroEdit(c){
