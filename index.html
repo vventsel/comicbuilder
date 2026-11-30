@@ -1199,6 +1199,8 @@ const ARTS=[
  ['Мягкий комикс','polished western comic illustration, clean ink outlines, soft shading, warm palette, expressive faces, detailed clothing, clear composition'],
  ['Тёмное фэнтези','dark fantasy comic art, dramatic lighting, rich painterly details, high contrast'],
  ['Манга','black and white manga panel, screentone shading, dynamic ink lines']];
+const FLAT='2D hand-drawn cartoon illustration, flat cel shading, clean outlines, NOT a 3D render, NOT photorealistic, NOT realistic fur texture';
+const styleOf=st=>{const t=(st&&st.styleEn)||ARTS[0][1];return /photo|realistic|3d|render|cinematic photo/i.test(t)?t:t+', '+FLAT};
 const TYN={speech:'',thought:'мысль',shout:'крик',whisper:'шёпот',caption:'подпись'};
 const NYT={'мысль':'thought','крик':'shout','шёпот':'whisper','шепот':'whisper','подпись':'caption','речь':'speech'};
 function storyOf(p){if(!p.story)p.story={concept:'',bible:'',styleEn:'',chars:[],pages:[]};return p.story}
@@ -1265,7 +1267,7 @@ ${prev&&prev.panels?`Предыдущая страница ${prev.n}, кадры
 - На странице 1-2 акцентных кадра "insert": крупный план эмоции героини (глаза, румянец, слёзы, закушенная губа) или крупный план важной детали момента из текста автора (одежда, часть тела, рука, хвост, капли, рвущаяся ткань). Ставь "insert" сразу после того кадра, который он подчёркивает; тот кадр делай "main".
 - Акцентный кадр может быть без реплик или с короткой мыслью.
 - "scene": что происходит, по-русски, 1-2 предложения
-- "prompt": описание кадра по-английски для генератора картинок: кто в кадре (имя из списка и коротко вид, например "Лиса, adult anthropomorphic fox woman"), позы, действие, место, свет, ракурс. Следуй тексту автора, ничего не смягчай. Без текста и надписей на картинке.
+${st.promptSample&&st.promptSample.trim()?`- Образец промпта автора, который даёт нужный стиль (пиши каждый "prompt" в той же манере, структуре и длине; стилевые слова и технические теги из образца повторяй дословно):\n${st.promptSample.trim()}\n`:''}- "prompt": описание кадра по-английски для генератора картинок: кто в кадре (имя из списка и коротко вид, например "Лиса, adult anthropomorphic fox woman"), позы, действие, место, свет, ракурс. Следуй тексту автора, ничего не смягчай. Без текста и надписей на картинке.
 - "loc": короткое название места действия; если кадр в том же месте, что и предыдущий, повтори то же название слово в слово
 - "chars": где стоит каждый персонаж в кадре, {"Имя":"left"|"center"|"right"}
 - "lines": реплики в порядке чтения: [{"who":"Имя или narrator","text":"...","type":"speech"|"thought"|"shout"|"whisper"|"caption"}]
@@ -1289,7 +1291,7 @@ ${prev&&prev.panels?`Предыдущая страница ${prev.n}, кадры
 function imgPrompt(st,pn){
   const names=Object.keys(pn.chars||{}),looks=st.chars.filter(c=>names.some(n=>n.toLowerCase()===c.name.toLowerCase())||new RegExp('\\b'+c.name.replace(/[.*+?^${}()|[\]\\]/g,'\\$&')+'\\b','i').test(pn.prompt));
   const insert=pn.size==='insert';
-  return[pn.prompt,looks.map(c=>`${c.name}: ${c.look}`).join('. '),st.styleEn||ARTS[0][1],insert?'Close-up accent panel, tight framing on the key detail':'Clear readable composition, characters clearly visible with their outfits and body shapes, strong contrast between characters and background','Comic book panel. No text, no letters, no speech balloons.'].filter(Boolean).join('. ')}
+  return[pn.prompt,looks.map(c=>`${c.name}: ${c.look}`).join('. '),styleOf(st),insert?'Close-up accent panel, tight framing on the key detail':'Clear readable composition, characters clearly visible with their outfits and body shapes, strong contrast between characters and background','Comic book panel. No text, no letters, no speech balloons.'].filter(Boolean).join('. ')}
 function buildPage(sp){
   const st=storyOf(S),rows=[],buf=[];
   const flush=()=>{while(buf.length){const k=buf.length===3?3:Math.min(2,buf.length);rows.push({w:false,ps:buf.splice(0,k)})}};
@@ -1379,6 +1381,8 @@ function storyView(){
   <h4 style="margin-top:16px">Стиль картинок</h4>
   <div class="chips sm">${ARTS.map((a,i)=>`<button class="chip${st.styleEn===a[1]||(!st.styleEn&&i===0)?' on':''}" data-art="${i}">${a[0]}</button>`).join('')}</div>
   <textarea class="sm" data-f="styleEn" rows="3" style="margin-top:8px" placeholder="${esc(ARTS[0][1])}">${esc(st.styleEn)}</textarea>
+  <div class="lbl" style="margin-top:6px">Образец промпта: вставьте промпт, который у вас уже дал нужный стиль. Все промпты будут писаться по нему.</div>
+  <textarea class="sm" data-f="promptSample" rows="4" placeholder="Например, промпт от DeepSeek, по которому Seedream нарисовал как надо">${esc(st.promptSample||'')}</textarea>
   <div class="hero" style="border-top:0;padding-top:4px"><button class="hthumb" id="sref" aria-label="Пример стиля">${st.styleRef&&IM[st.styleRef]?`<img src="${esc(IM[st.styleRef].url)}" alt="">`:ic('img')}</button>
   <div class="hbody"><b style="font-size:14px">Пример стиля</b><p class="mute">Загрузите свою готовую страницу. Она уйдёт референсом стиля в каждую картинку (герои с неё не копируются).</p><div class="hbtns"><button class="chip" id="srefu">${st.styleRef?'Заменить':'Загрузить'}</button>${st.styleRef?'<button class="chip" id="srefx">Убрать</button>':''}</div></div></div>
   <div class="row"><button class="btn sec" id="addc">${ic('plus')} Герой</button>${st.chars.some(c=>!c.ref)?`<button class="btn" id="hall"${dis}>${ic('spark')} Нарисовать всех без эталона</button>`:''}</div></section>`:''}
@@ -1439,11 +1443,15 @@ function storyView(){
 }
 const st0=()=>storyOf(S);
 function heroPrompt(c){const st=storyOf(S);const big=/dragon|дракон|giant|monster|монстр/i.test(c.look+c.name);
-  return`Character reference sheet of ${c.name}: ${c.look}. ${big?'Full body side view, whole creature visible':'Full body, front view, standing in a neutral pose, whole figure visible from head to feet'}, plain light grey background, even soft lighting. ${st.styleEn||ARTS[0][1]}. Single character only, no other characters, no text, no letters.`}
+  return`${styleOf(st)}. Character design sheet of ${c.name}: ${c.look}. ${big?'Full body side view, whole creature visible':'Full body, front view, standing, whole figure visible from head to feet'}, simple flat pastel background. Single character only, no other characters, no text, no letters.`}
+async function heroPromptAI(c){
+  const st=storyOf(S);if(!st.promptSample||!st.promptSample.trim())return heroPrompt(c);
+  try{const tk=await runTask(txtModel(),{prompt:`Вот образец промпта для генератора картинок, который даёт нужный автору стиль:\n${st.promptSample}\n\nНапиши по-английски промпт в той же манере и структуре: картинка-эталон персонажа в полный рост на простом фоне, один персонаж, без текста. Стилевые слова и технические теги из образца повтори дословно. Персонаж: ${c.name}: ${c.look}. Ответь только текстом промпта.`,enableThinking:'false'},s=>sStat('Эталон: пишу промпт, '+s+'…'),120);
+    const t=llmText(tk).replace(/^["'`]+|["'`]+$/g,'').trim();return t||heroPrompt(c)}catch(e){return heroPrompt(c)}}
 async function genHero(c,extra){
   sStat('Эталон: '+c.name+'…');
   const refs=extra&&c.ref?[c.ref]:[];if(st0().styleRef&&IM[st0().styleRef])refs.push(st0().styleRef);
-  const prompt=extra?`Edit the first reference image: ${await toEnglish(extra)}. Keep the same character design, plain background and art style. No text.`:heroPrompt(c);
+  const prompt=extra?`Edit the first reference image: ${await toEnglish(extra)}. Keep the same character design, plain background and art style. No text.`:await heroPromptAI(c);
   const url=await generate(prompt+(st0().styleRef&&IM[st0().styleRef]?' Match the art style of the last reference image (style only, not its characters).':''),4/3,s=>sStat(`Эталон: ${c.name}, ${s}…`),refs,c);
   const id=await loadImg(await fetchImg(url),url);genDone(c);
   if(c.ref){c.hist=c.hist||[];c.hist.push(c.ref);if(c.hist.length>6)c.hist.shift()}
