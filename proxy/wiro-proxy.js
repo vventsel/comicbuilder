@@ -13,6 +13,7 @@ export default {
       "Access-Control-Allow-Origin": origin,
       "Access-Control-Allow-Methods": "POST, OPTIONS",
       "Access-Control-Allow-Headers": "Content-Type",
+      "Access-Control-Max-Age": "86400",
     };
     if (req.method === "OPTIONS") return new Response(null, { headers: cors });
     const url = new URL(req.url);
@@ -28,7 +29,9 @@ export default {
     if (req.method !== "POST" || !/^\/(Run\/[\w.-]+\/[\w.-]+|Task\/Detail)$/.test(url.pathname)) {
       return new Response("not found", { status: 404, headers: cors });
     }
-    const headers = { "Content-Type": "application/json", "x-api-key": env.WIRO_KEY };
+    const headers = { "x-api-key": env.WIRO_KEY };
+    const ct = req.headers.get("Content-Type");
+    if (ct) headers["Content-Type"] = ct;
     if (env.WIRO_SECRET) {
       const nonce = String(Date.now());
       const enc = new TextEncoder();
@@ -37,7 +40,7 @@ export default {
       headers["x-nonce"] = nonce;
       headers["x-signature"] = [...new Uint8Array(sig)].map((b) => b.toString(16).padStart(2, "0")).join("");
     }
-    const r = await fetch("https://api.wiro.ai/v1" + url.pathname, { method: "POST", headers, body: await req.text() });
+    const r = await fetch("https://api.wiro.ai/v1" + url.pathname, { method: "POST", headers, body: await req.arrayBuffer() });
     return new Response(r.body, { status: r.status, headers: { ...cors, "Content-Type": "application/json" } });
   },
 };

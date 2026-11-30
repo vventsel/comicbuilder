@@ -515,7 +515,7 @@ function bar(){
     const has=n.img&&IM[n.img],nb=(n.bal||[]).length;
     tip=has?(n.fit==='cover'?'Двигайте фото пальцем, щипок приближает.':'Фото показано целиком.'):'Нажмите на секцию ещё раз или «Фото».';
     A=[['photo',has?'Заменить':'Фото','img','pri']];
-    if(!INCLAUDE)A.push(['gen','Нарисовать','spark','pri']);
+    if(!INCLAUDE){A.push(['gen',has?'Перерисовать':'Нарисовать','spark','pri']);if(has)A.push(['edit','Правка','text','pri'],['cref','Эталон героя','copy']);if((n.hist||[]).length)A.push(['hist','Прошлая версия','undo'])}
     A.push(['bal',nb?`Реплики (${nb})`:'Реплика','bubble','pri']);
     if(nb)A.push(['place','Расставить','magic']);
     A.push(['r','Справа','r'],['b','Снизу','b'],['l','Слева','l'],['t','Сверху','t']);
@@ -584,19 +584,19 @@ const cap=n=>{try{if(!window.claude||!window.claude.use)return Promise.resolve(n
 /* ---------- фото ---------- */
 const fileIn=$('#file');
 function pick(){fileIn.value='';fileIn.click()}
-async function addImg(id,blob,w,h){const url=URL.createObjectURL(blob),el=new Image();el.src=url;try{await el.decode()}catch(e){}IM[id]={url,w,h,el,blob}}
+async function addImg(id,blob,w,h,src){const url=URL.createObjectURL(blob),el=new Image();el.src=url;try{await el.decode()}catch(e){}IM[id]={url,w,h,el,blob,src:src||null}}
 function addRemote(id,w,h){if(IM[id])return;const url='/_blob/'+id.slice(2),el=new Image();el.decoding='async';el.src=url;IM[id]={url,w,h,el};el.onload=()=>{req();if($('#home').classList.contains('on'))home()}}
 function ensureImgs(p){const im=p.im||{};for(const pgx of p.pages)for(const n of leaves(pgx.root))if(n.img&&!IM[n.img]&&n.img.startsWith('a:')&&im[n.img])addRemote(n.img,im[n.img].w,im[n.img].h)}
 async function upload(blob){if(!ASSETS)return null;try{const r=await ASSETS.upload(blob,{type:'image/jpeg'});return'a:'+r.id}catch(e){return null}}
-async function loadImg(f){
+async function loadImg(f,src){
   const u=URL.createObjectURL(f);
   const el=await new Promise((res,rej)=>{const i=new Image();i.onload=()=>res(i);i.onerror=rej;i.src=u});
   const M=2400,sc=Math.min(1,M/Math.max(el.naturalWidth,el.naturalHeight)),w=Math.round(el.naturalWidth*sc),h=Math.round(el.naturalHeight*sc);
   const c=document.createElement('canvas');c.width=w;c.height=h;c.getContext('2d').drawImage(el,0,0,w,h);URL.revokeObjectURL(u);
   const blob=await new Promise(r=>c.toBlob(r,'image/jpeg',.9));
   let id=await upload(blob);
-  if(id)await addImg(id,blob,w,h);else{id=uid();await addImg(id,blob,w,h);dbPut('img',id,{blob,w,h})}
-  S.im=S.im||{};S.im[id]={w,h};return id}
+  if(id)await addImg(id,blob,w,h,src);else{id=uid();await addImg(id,blob,w,h,src);dbPut('img',id,{blob,w,h,src:src||null})}
+  S.im=S.im||{};S.im[id]={w,h,src:src||null};return id}
 fileIn.onchange=async()=>{
   const files=[...fileIn.files];if(!files.length)return;
   const n=find(sel),scope=n?n:pg().root;
@@ -837,6 +837,9 @@ function run(a){
     case'photo':pick();break;
     case'bal':openReplicas(n);break;
     case'gen':openGen(n);break;
+    case'edit':openEdit(n);break;
+    case'cref':openCharRef(n);break;
+    case'hist':act(()=>{const h=n.hist.pop();Object.assign(n,h)});toast('Вернул прошлую версию');break;
     case'story':showStory();break;
     case'place':{const q=qOf(n);if(q)act(()=>placePanel(q));break}
     case'placeAll':{draw();const qs=LAST.panels.filter(q=>(q.n.bal||[]).length&&(n===root||pathTo(q.n.id).includes(n)));if(!qs.length){toast('Реплик пока нет. Выберите секцию и нажмите «Реплика».');break}act(()=>qs.forEach(q=>placePanel(q)));toast('Реплики расставлены');break}
@@ -992,7 +995,8 @@ async function hmacHex(key,msg){const enc=new TextEncoder(),k=await crypto.subtl
 async function wiro(path,body){
   const c=wcfg(),base=(c.proxy||'https://api.wiro.ai/v1').trim().replace(/\/+$/,''),h={'Content-Type':'application/json'};
   if(!c.proxy){if(!c.key)throw new Error('Добавьте ключ Wiro в настройках');h['x-api-key']=c.key.trim();if(c.secret){const n=String(Date.now());h['x-nonce']=n;h['x-signature']=await hmacHex(c.key.trim(),c.secret.trim()+n)}}
-  let r;try{r=await fetch(base+path,{method:'POST',headers:h,body:JSON.stringify(body)})}catch(e){throw new Error(c.proxy?'Прокси не отвечает':'Wiro не принимает запросы прямо из браузера. Нужен прокси, см. настройки')}
+  const isForm=body instanceof FormData;if(isForm)delete h['Content-Type'];
+  let r;try{r=await fetch(base+path,{method:'POST',headers:h,body:isForm?body:JSON.stringify(body)})}catch(e){throw new Error(c.proxy?'Прокси не отвечает':'Wiro не принимает запросы прямо из браузера. Нужен прокси, см. настройки')}
   const j=await r.json().catch(()=>null);
   if(!r.ok||!j)throw new Error('Wiro ответил ошибкой '+r.status);
   if(j.result===false){const e=(j.errors||[])[0];throw new Error('Wiro: '+(e&&(e.message||e.msg)||JSON.stringify(e)||'ошибка'))}
@@ -1009,6 +1013,48 @@ async function fetchImg(url){
   const c=document.createElement('canvas');c.width=el.naturalWidth;c.height=el.naturalHeight;c.getContext('2d').drawImage(el,0,0);
   return await new Promise((res,rej)=>{try{c.toBlob(b=>b?res(b):rej(new Error('blob')),'image/jpeg',.92)}catch(e){rej(new Error('Картинку нельзя забрать из Wiro в браузер. Нужен прокси'))}})}
 let genBusy=false;
+function pushHist(n){n.hist=n.hist||[];n.hist.push({img:n.img,fit:n.fit,z:n.z,cx:n.cx,cy:n.cy});if(n.hist.length>6)n.hist.shift()}
+async function toEnglish(t){
+  if(!/[А-Яа-яЁё]/.test(t))return t;
+  try{const tk=await runTask(txtModel(),{prompt:'Translate this image editing instruction into English for an image generation model. Keep every detail exactly, including explicit ones. Output only the translation.\n\n'+t,enableThinking:'false'},null,120);const o=llmText(tk);return o||t}catch(e){return t}}
+function openEdit(n){
+  if(!n||!n.img||!IM[n.img])return;
+  const c=wcfg();if(!c.key&&!c.proxy){openWset(()=>openEdit(n));return}
+  const q=qOf(n),r=q?q.h/q.w:1;
+  openSheet(`<h3>Правка картинки</h3><p class="mute">Текущая картинка уйдёт как референс. Напишите, что изменить: поза, одежда, ракурс, эмоция, детали. Прошлая версия сохранится.</p>
+  <textarea id="ep" rows="4" placeholder="Например: та же сцена, но она сидит на краю стола, смотрит в камеру">${esc(n.lastEdit||'')}</textarea>
+  <label class="cl" style="margin-top:12px"><input type="checkbox" id="eref" checked style="width:22px;height:22px"> <span>Добавить эталоны героев из сценария</span></label>
+  <button class="btn" id="eg"${genBusy?' disabled':''}>${ic('spark')} Применить правку</button><div class="gst" id="est"></div>
+  ${(n.hist||[]).length?'<button class="btn sec" id="eundo">Вернуть прошлую версию</button>':''}
+  <button class="btn sec" data-close>Закрыть</button>`);
+  const eu=$('#eundo');if(eu)eu.onclick=()=>{const h=n.hist.pop();snap();Object.assign(n,h);save();closeSheet();render();toast('Вернул прошлую версию')};
+  $('#eg').onclick=async()=>{
+    const txt=$('#ep').value.trim();if(!txt){$('#ep').focus();return}
+    n.lastEdit=txt;genBusy=true;$('#eg').disabled=true;
+    const say=t=>{const el=$('#est');if(el&&sheet.classList.contains('open'))el.textContent=t;else toast(t,0)};
+    try{
+      say('Готовлю правку…');
+      const en=await toEnglish(txt);
+      let refs=[n.img];if($('#eref')&&$('#eref').checked)refs=refs.concat(refsFor(n).filter(x=>x!==n.img));
+      const url=await generate('Edit the first reference image: '+en+'. Keep everything else the same: characters, faces, outfits, location, lighting, art style. No text, no letters.',r,s=>say('Wiro: '+s+'…'),refs);
+      say('Забираю картинку…');
+      const id=await loadImg(await fetchImg(url),url);
+      snap();pushHist(n);Object.assign(n,{img:id,fit:'cover',z:1,cx:.5,cy:.5});save();
+      if(sheet.classList.contains('open'))closeSheet();
+      if(S&&find(n.id)){sel=n.id;selB=null;render()}toast('Правка готова. Прошлая версия сохранена');
+    }catch(e){const m=(e&&e.message)||'Не получилось';const el=$('#est');if(el&&sheet.classList.contains('open'))el.textContent=m;else toast(m,5000)}
+    finally{genBusy=false;const b=$('#eg');if(b)b.disabled=false}};
+}
+function openCharRef(n){
+  if(!n||!n.img)return;const st=storyOf(S);
+  openSheet(`<h3>Эталон героя</h3><p class="mute">Эта картинка будет уходить референсом в каждый кадр, где есть выбранный герой. Лучше всего подходит кадр, где герой виден целиком и крупно.</p>
+  <div class="chips" id="crl">${st.chars.map((c,i)=>`<button class="chip${c.ref===n.img?' on':''}" data-i="${i}">${esc(c.name||'Без имени')}</button>`).join('')}</div>
+  <div class="fld"><label>Или новый герой</label><input type="text" id="crn" placeholder="Имя"></div>
+  <button class="btn" id="crok">Назначить</button><button class="btn sec" data-close>Отмена</button>`);
+  let pick=null;$('#crl').onclick=e=>{const b=e.target.closest('[data-i]');if(!b)return;pick=+b.dataset.i;$('#crl').querySelectorAll('.chip').forEach(x=>x.classList.toggle('on',x===b))};
+  $('#crok').onclick=()=>{const nm=$('#crn').value.trim();let c=null;
+    if(nm){c=st.chars.find(x=>x.name.toLowerCase()===nm.toLowerCase());if(!c){c={name:nm,look:''};st.chars.push(c)}}else if(pick!=null)c=st.chars[pick];
+    if(!c){toast('Выберите героя');return}c.ref=n.img;save();closeSheet();toast('Эталон для «'+c.name+'» назначен')}}
 const TXT_DEF='qwen/qwen3-8-27b-uncensored',IMG_DEF='bytedance/seedream-5-5-uncensored-advanced';
 const imgModel=()=>(wcfg().model||IMG_DEF).trim().replace(/^\/+|\/+$/g,'');
 const txtModel=()=>(wcfg().tmodel||TXT_DEF).trim().replace(/^\/+|\/+$/g,'');
@@ -1035,8 +1081,14 @@ function imgBody(model,prompt,r){
     while(w*h>4624220){w-=16;h=Math.round(w*r/16)*16}
     return{prompt,width:w,height:h}}
   return{prompt,aspectRatio:nearAR(r)}}
-async function generate(prompt,r,onStatus){
-  const m=imgModel(),t=await runTask(m,imgBody(m,prompt,r),onStatus);
+async function generate(prompt,r,onStatus,refs){
+  const m=imgModel(),body=imgBody(m,prompt,r),R=(refs||[]).map(id=>IM[id]).filter(Boolean).slice(0,6);
+  let t;
+  if(!R.length)t=await runTask(m,body,onStatus);
+  else{
+    const urls=R.map(x=>x.src).filter(Boolean);
+    if(urls.length===R.length){try{t=await runTask(m,{...body,inputImage:urls.length===1?urls[0]:urls},onStatus)}catch(e){if(/ключ|прокси|браузера/i.test(e.message||''))throw e}}
+    if(!t){const fd=new FormData();for(const k in body)fd.append(k,String(body[k]));R.forEach((x,i)=>fd.append('inputImage',x.blob,'ref'+i+'.jpg'));t=await runTask(m,fd,onStatus)}}
   const u=findUrl(t.outputs);if(!u)throw new Error('Wiro не вернул картинку');return u}
 function llmText(t){
   let s='';const pick=x=>{if(x==null)return'';if(typeof x==='string')return x;if(typeof x==='object')return pick(x.answer!=null?x.answer:x.content!=null?x.content:x.raw!=null?x.raw:x.text);return''};
@@ -1058,21 +1110,25 @@ function openGen(n){
   openSheet(`<h3>Нарисовать для секции</h3><p class="mute">Опишите кадр: кто, где, что делает, ракурс. Формат подстроится под секцию (${nearAR(r)}).</p>
   <textarea id="gp" rows="5" placeholder="Например: девушка в жёлтом плаще стоит под дождём у неоновой вывески, крупный план">${esc(n.prompt||'')}</textarea>
   <div class="fld"><div class="lb">Стиль</div><div class="chips sm" id="gs">${GSTY.map((s,i)=>`<button class="chip${i===st?' on':''}" data-s="${i}">${s[0]}</button>`).join('')}</div></div>
+  ${refsFor(n).length?`<label class="cl" style="margin-top:12px"><input type="checkbox" id="gref" checked style="width:22px;height:22px"> <span>Референсы: ${refsFor(n).length} (прошлый кадр в этом месте и эталоны героев)</span></label>`:''}
   <button class="btn" id="gg"${genBusy?' disabled':''}>${ic('spark')} Сгенерировать</button><div class="gst" id="gstat">${genBusy?'Уже рисую другую картинку…':''}</div>
   <button class="btn sec" id="gcfg">Настройки Wiro</button><button class="btn sec" data-close>Закрыть</button>`);
   $('#gs').onclick=e=>{const b=e.target.closest('[data-s]');if(!b)return;st=+b.dataset.s;$('#gs').querySelectorAll('.chip').forEach(x=>x.classList.toggle('on',x===b))};
   $('#gcfg').onclick=()=>openWset(()=>openGen(n));
   $('#gg').onclick=async()=>{
     const txt=$('#gp').value.trim();if(!txt){$('#gp').focus();return}
+    const useRef=!!($('#gref')&&$('#gref').checked);
     const cc=wcfg();if(!n.sid){cc.style=st;wput(cc)}n.prompt=txt;
     const prompt=GSTY[st][1]?txt+'. '+GSTY[st][1]+'. No text, no speech balloons, no letters.':txt;
     genBusy=true;$('#gg').disabled=true;
     const say=t=>{const el=$('#gstat');if(el&&sheet.classList.contains('open'))el.textContent=t;else toast(t,0)};
     say('Отправляю в Wiro…');
     try{
-      const url=await generate(prompt,r,s=>say('Wiro: '+s+'…'));
+      const refs=useRef?refsFor(n):[];
+      const url=await generate(prompt+(refs.length?'. Keep the same characters, outfits and location as in the reference images.':''),r,s=>say('Wiro: '+s+'…'),refs);
       say('Забираю картинку…');
-      const blob=await fetchImg(url),id=await loadImg(blob);
+      const blob=await fetchImg(url),id=await loadImg(blob,url);
+      if(n.img)pushHist(n);
       snap();Object.assign(n,{img:id,fit:'cover',z:1,cx:.5,cy:.5});save();
       if(sheet.classList.contains('open'))closeSheet();
       if(S&&find(n.id)){sel=n.id;selB=null;render()}
@@ -1150,11 +1206,12 @@ ${prev&&prev.panels?`Предыдущая страница ${prev.n}, кадры
 - "size": "wide" для ключевого широкого кадра, иначе "normal"
 - "scene": что происходит, по-русски, 1-2 предложения
 - "prompt": описание кадра по-английски для генератора картинок: кто в кадре по именам, позы, действие, место, свет, ракурс. Без текста и надписей на картинке.
+- "loc": короткое название места действия; если кадр в том же месте, что и предыдущий, повтори то же название слово в слово
 - "chars": где стоит каждый персонаж в кадре, {"Имя":"left"|"center"|"right"}
 - "lines": реплики в порядке чтения, от 0 до 3, короткие: [{"who":"Имя или narrator","text":"...","type":"speech"|"thought"|"shout"|"whisper"|"caption"}]
-Формат ответа: {"panels":[{"size":"normal","scene":"...","prompt":"...","chars":{},"lines":[]}]}`;
+Формат ответа: {"panels":[{"size":"normal","scene":"...","prompt":"...","loc":"кафе","chars":{},"lines":[]}]}`;
   const j=await llmJSON(prompt,s=>sStat(`Страница ${sp.n}: ${s}…`));
-  const pn=(Array.isArray(j.panels)?j.panels:[]).slice(0,8).map(p=>({id:uid(),size:p&&p.size==='wide'?'wide':'normal',scene:String(p&&p.scene||''),prompt:String(p&&p.prompt||''),chars:p&&typeof p.chars==='object'&&p.chars?p.chars:{},lines:(Array.isArray(p&&p.lines)?p.lines:[]).map(l=>({who:String(l&&l.who||''),text:String(l&&l.text||''),type:BTK.includes(l&&l.type)?l.type:'speech'})).filter(l=>l.text.trim())}));
+  const pn=(Array.isArray(j.panels)?j.panels:[]).slice(0,8).map(p=>({id:uid(),size:p&&p.size==='wide'?'wide':'normal',scene:String(p&&p.scene||''),prompt:String(p&&p.prompt||''),loc:String(p&&p.loc||''),chars:p&&typeof p.chars==='object'&&p.chars?p.chars:{},lines:(Array.isArray(p&&p.lines)?p.lines:[]).map(l=>({who:String(l&&l.who||''),text:String(l&&l.text||''),type:BTK.includes(l&&l.type)?l.type:'speech'})).filter(l=>l.text.trim())}));
   if(!pn.length)throw new Error('Модель не вернула кадры. Попробуйте ещё раз');
   sp.panels=pn;save()}
 function imgPrompt(st,pn){
@@ -1169,7 +1226,7 @@ function buildPage(sp){
   const root=G('col',rows.map(r=>G('row',r.ps.map(pn=>{
     const n=P(),o=old[pn.id];n.sid=pn.id;n.prompt=imgPrompt(st,pn);n.pos=pn.chars;
     if(o&&o.img)Object.assign(n,{img:o.img,fit:o.fit,z:o.z,cx:o.cx,cy:o.cy});
-    n.bal=pn.lines.map(l=>({id:uid(),tx:l.text,ty:l.type||'auto',who:l.who,x:null,y:null}));return n}),r.w?1.35:1)));
+    n.loc=pn.loc||'';n.chars=Object.keys(pn.chars||{});n.bal=pn.lines.map(l=>({id:uid(),tx:l.text,ty:l.type||'auto',who:l.who,x:null,y:null}));return n}),r.w?1.35:1)));
   if(page)page.root=root;
   else{page=newPage();page.root=root;page.sn=sp.n;
     let at=S.pages.findIndex(p=>p.sn&&p.sn>sp.n);if(at<0)at=S.pages.length;
@@ -1178,14 +1235,20 @@ function buildPage(sp){
     sp.pid=page.id}
   const L=layout(page);L.panels.forEach(q=>placePanel(q));
   save();return page}
+function refsFor(n,page){
+  const st=S.story,out=[];
+  const all=S.pages.flatMap(p=>leaves(p.root)),i=all.indexOf(n);
+  for(let k=i-1;k>=0&&k>=i-3;k--){const pv=all[k];if(pv.img&&n.loc&&pv.loc&&pv.loc.trim().toLowerCase()===n.loc.trim().toLowerCase()){out.push(pv.img);break}}
+  if(st)for(const c of st.chars){if(!c.ref||!IM[c.ref])continue;const nm=c.name.toLowerCase();if((n.chars||[]).some(x=>x.toLowerCase()===nm)||(n.prompt||'').toLowerCase().includes(nm))out.push(c.ref)}
+  return[...new Set(out)].slice(0,6)}
 async function drawPage(sp){
   const page=S.pages.find(p=>p.id===sp.pid)||buildPage(sp);
   const L=layout(page),todo=L.panels.filter(q=>q.n.sid&&!q.n.img&&(q.n.prompt||'').trim());let ok=0,fail=0,lastErr='';
   for(const [k,q] of todo.entries()){
     try{
       sStat(`Страница ${sp.n}: картинка ${k+1} из ${todo.length}…`);
-      const url=await generate(q.n.prompt,q.h/q.w,s=>sStat(`Страница ${sp.n}: картинка ${k+1} из ${todo.length}, ${s}…`));
-      const id=await loadImg(await fetchImg(url));Object.assign(q.n,{img:id,fit:'cover',z:1,cx:.5,cy:.5});
+      const refs=refsFor(q.n,page),url=await generate(q.n.prompt+(refs.length?'. Keep the same characters, outfits and location as in the reference images.':''),q.h/q.w,s=>sStat(`Страница ${sp.n}: картинка ${k+1} из ${todo.length}${refs.length?' (референсов: '+refs.length+')':''}, ${s}…`),refs);
+      const id=await loadImg(await fetchImg(url),url);Object.assign(q.n,{img:id,fit:'cover',z:1,cx:.5,cy:.5});
       placePanel(q);ok++;save();storyView();
     }catch(e){fail++;lastErr=e&&e.message||'';if(/ключ|прокси|браузера/i.test(lastErr))break}
   }
@@ -1221,7 +1284,8 @@ function storyView(){
   <section class="sc"><h4>Идея комикса</h4><p class="mute">О чём история, жанр, настроение, чем всё должно закончиться.</p><textarea data-f="concept" rows="6">${esc(st.concept)}</textarea>
   <h4>Персонажи, мир, правила</h4><p class="mute">Кто есть кто, отношения, важные детали, что нельзя менять.</p><textarea data-f="bible" rows="5">${esc(st.bible)}</textarea>
   <h4>Внешность для картинок</h4><p class="mute">Одна строка на персонажа по-английски. Добавляется в каждый промпт, чтобы герой выглядел одинаково.</p>
-  <div id="chl">${st.chars.map((c,i)=>`<div class="chr" data-ci="${i}"><div><input type="text" data-c="name" value="${esc(c.name)}" placeholder="Имя"><textarea class="sm" data-c="look" rows="2" placeholder="25 y.o. woman, red shoulder-length hair, green jacket">${esc(c.look)}</textarea></div><button class="x" data-rmc aria-label="Удалить персонажа">${ic('x')}</button></div>`).join('')}</div>
+  <div id="chl">${st.chars.map((c,i)=>`<div class="chr" data-ci="${i}"><div><input type="text" data-c="name" value="${esc(c.name)}" placeholder="Имя"><textarea class="sm" data-c="look" rows="2" placeholder="25 y.o. woman, red shoulder-length hair, green jacket">${esc(c.look)}</textarea></div><div style="display:flex;flex-direction:column;gap:6px"><button class="x" data-rmc aria-label="Удалить персонажа">${ic('x')}</button><button class="x" data-refc aria-label="Загрузить эталон" style="color:var(--ink);overflow:hidden;padding:0">${c.ref&&IM[c.ref]?`<img src="${esc(IM[c.ref].url)}" style="width:36px;height:36px;object-fit:cover">`:ic('img')}</button></div></div>`).join('')}</div>
+  <p class="mute">Кнопка с картинкой: загрузить эталон героя из галереи. Ещё эталон можно назначить из любого кадра в редакторе.</p>
   <button class="btn sec" id="addc">${ic('plus')} Персонаж</button>
   <h4 style="margin-top:14px">Стиль картинок</h4><textarea class="sm" data-f="styleEn" rows="2" placeholder="gritty comic book art, bold ink lines, muted colors">${esc(st.styleEn)}</textarea></section>
   ${st.pages.map(pageHTML).join('')}
@@ -1230,7 +1294,7 @@ function storyView(){
   <button class="btn" id="gen"${dis}>${ic('spark')} ${st.pages.length?'Написать продолжение':'Придумать план и страницы'}</button></section>`;
   body.scrollTop=y;
   body.querySelectorAll('[data-f]').forEach(t=>t.oninput=()=>{st[t.dataset.f]=t.value;save()});
-  body.querySelectorAll('.chr').forEach(r=>{const c=st.chars[+r.dataset.ci];r.querySelectorAll('[data-c]').forEach(t=>t.oninput=()=>{c[t.dataset.c]=t.value;save()});r.querySelector('[data-rmc]').onclick=()=>{st.chars.splice(st.chars.indexOf(c),1);save();storyView()}});
+  body.querySelectorAll('.chr').forEach(r=>{const c=st.chars[+r.dataset.ci];r.querySelectorAll('[data-c]').forEach(t=>t.oninput=()=>{c[t.dataset.c]=t.value;save()});r.querySelector('[data-rmc]').onclick=()=>{st.chars.splice(st.chars.indexOf(c),1);save();storyView()};r.querySelector('[data-refc]').onclick=()=>{const fi=document.createElement('input');fi.type='file';fi.accept='image/*';fi.onchange=async()=>{const f=fi.files[0];if(!f)return;try{c.ref=await loadImg(f);save();storyView();toast('Эталон загружен')}catch(e){toast('Не удалось открыть фото')}};fi.click()}});
   $('#addc').onclick=()=>{st.chars.push({name:'',look:''});save();storyView()};
   $('#pm').onclick=()=>{st.addN=Math.max(1,(st.addN||3)-1);storyView()};
   $('#pp').onclick=()=>{st.addN=Math.min(12,(st.addN||3)+1);storyView()};
@@ -1340,7 +1404,7 @@ function adopt(raw,fallbackName){
     else if(k==='proj'){try{const p=adopt(JSON.parse(v),'Мой комикс');if(p){PROJ.set(p.id,p);dbPut('kv','p_'+p.id,JSON.stringify(p))}}catch(e){}dbDel('kv','proj')}
   }
   const used=new Set();PROJ.forEach(p=>p.pages.forEach(pp=>leaves(pp.root).forEach(n=>n.img&&used.add(n.img))));
-  for(const [k,v] of await dbAll('img')){if(used.has(k)&&v&&v.blob)await addImg(k,v.blob,v.w,v.h)}
+  for(const [k,v] of await dbAll('img')){if(used.has(k)&&v&&v.blob)await addImg(k,v.blob,v.w,v.h,v.src)}
   home();
   DLp=cap('downloads');
   const [D,U,A,SM]=await Promise.all([cap('db'),cap('user'),cap('assets'),cap('sample')]);
