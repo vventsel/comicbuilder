@@ -988,16 +988,20 @@ $('#exp').onclick=async()=>{
 
 /* ---------- генерация через Wiro ---------- */
 const WK='wiro_cfg';
+const ON_SERVER=!INCLAUDE&&/\.netlify\.app$/.test(location.hostname);
+const wbase=c=>(c.proxy||'').trim().replace(/\/+$/,'')||(ON_SERVER?'/api/wiro':'');
+const hasAuth=()=>{const c=wcfg();return!!(c.key||wbase(c))};
 const wcfg=()=>{try{return JSON.parse(localStorage.getItem(WK)||'{}')||{}}catch(e){return{}}};
 const wput=c=>{try{localStorage.setItem(WK,JSON.stringify(c))}catch(e){}};
 const sleep=ms=>new Promise(r=>setTimeout(r,ms));
 async function hmacHex(key,msg){const enc=new TextEncoder(),k=await crypto.subtle.importKey('raw',enc.encode(key),{name:'HMAC',hash:'SHA-256'},false,['sign']);return[...new Uint8Array(await crypto.subtle.sign('HMAC',k,enc.encode(msg)))].map(b=>b.toString(16).padStart(2,'0')).join('')}
 async function wiro(path,body){
-  const c=wcfg(),base=(c.proxy||'https://api.wiro.ai/v1').trim().replace(/\/+$/,''),h={'Content-Type':'application/json'};
-  if(!c.proxy){if(!c.key)throw new Error('Добавьте ключ Wiro в настройках');h['x-api-key']=c.key.trim();if(c.secret){const n=String(Date.now());h['x-nonce']=n;h['x-signature']=await hmacHex(c.key.trim(),c.secret.trim()+n)}}
+  const c=wcfg(),srv=wbase(c),base=srv||'https://api.wiro.ai/v1',h={'Content-Type':'application/json'};
+  if(srv){if(c.pass)h['x-app-pass']=c.pass}else{if(!c.key)throw new Error('Добавьте ключ Wiro в настройках');h['x-api-key']=c.key.trim();if(c.secret){const n=String(Date.now());h['x-nonce']=n;h['x-signature']=await hmacHex(c.key.trim(),c.secret.trim()+n)}}
   const isForm=body instanceof FormData;if(isForm)delete h['Content-Type'];
-  let r;try{r=await fetch(base+path,{method:'POST',headers:h,body:isForm?body:JSON.stringify(body)})}catch(e){throw new Error(c.proxy?'Прокси не отвечает':'Wiro не принимает запросы прямо из браузера. Нужен прокси, см. настройки')}
+  let r;try{r=await fetch(base+path,{method:'POST',headers:h,body:isForm?body:JSON.stringify(body)})}catch(e){throw new Error(srv?'Сервер не отвечает, проверьте интернет':'Wiro не принимает запросы прямо из браузера. Нужен прокси, см. настройки')}
   const j=await r.json().catch(()=>null);
+  if(r.status===401&&srv)throw new Error('Неверный пароль приложения. Введите его в настройках');
   if(!r.ok||!j)throw new Error('Wiro ответил ошибкой '+r.status);
   if(j.result===false){const e=(j.errors||[])[0];throw new Error('Wiro: '+(e&&(e.message||e.msg)||JSON.stringify(e)||'ошибка'))}
   return j}
@@ -1006,8 +1010,8 @@ const nearAR=r=>ARS.reduce((a,b)=>Math.abs(Math.log(b[1]/r))<Math.abs(Math.log(a
 const GSTY=[['Комикс','comic book illustration, bold ink outlines, flat colors, halftone shading'],['Манга','black and white manga panel, screentone, dynamic ink lines'],['Нуар','noir comic art, high contrast black and white, dramatic shadows'],['Акварель','soft watercolor storybook illustration'],['Фото','cinematic photo, natural light'],['Без стиля','']];
 function findUrl(o){if(!o)return null;if(typeof o==='string')return/^https?:\/\//.test(o)&&/\.(png|jpe?g|webp)(\?|$)/i.test(o)?o:null;if(Array.isArray(o)){for(const x of o){const u=findUrl(x);if(u)return u}return null}if(typeof o==='object'){if(typeof o.url==='string')return o.url;for(const k in o){const u=findUrl(o[k]);if(u)return u}}return null}
 async function fetchImg(url){
-  const px=(wcfg().proxy||'').trim().replace(/\/+$/,'');
-  if(px){const r=await fetch(px+'/file?u='+encodeURIComponent(url));if(r.ok)return await r.blob();throw new Error('Прокси не отдал картинку')}
+  const c0=wcfg(),px=wbase(c0);
+  if(px){const r=await fetch(px+'/file?u='+encodeURIComponent(url),{headers:c0.pass?{'x-app-pass':c0.pass}:{}});if(r.ok)return await r.blob();throw new Error('Прокси не отдал картинку')}
   try{const r=await fetch(url);if(r.ok)return await r.blob()}catch(e){}
   const el=await new Promise((res,rej)=>{const i=new Image();i.crossOrigin='anonymous';i.onload=()=>res(i);i.onerror=rej;i.src=url});
   const c=document.createElement('canvas');c.width=el.naturalWidth;c.height=el.naturalHeight;c.getContext('2d').drawImage(el,0,0);
@@ -1019,7 +1023,7 @@ async function toEnglish(t){
   try{const tk=await runTask(txtModel(),{prompt:'Translate this image editing instruction into English for an image generation model. Keep every detail exactly, including explicit ones. Output only the translation.\n\n'+t,enableThinking:'false'},null,120);const o=llmText(tk);return o||t}catch(e){return t}}
 function openEdit(n){
   if(!n||!n.img||!IM[n.img])return;
-  const c=wcfg();if(!c.key&&!c.proxy){openWset(()=>openEdit(n));return}
+  if(!hasAuth()){openWset(()=>openEdit(n));return}
   const q=qOf(n),r=q?q.h/q.w:1;
   openSheet(`<h3>Правка картинки</h3><p class="mute">Текущая картинка уйдёт как референс. Напишите, что изменить: поза, одежда, ракурс, эмоция, детали. Прошлая версия сохранится.</p>
   <textarea id="ep" rows="4" placeholder="Например: та же сцена, но она сидит на краю стола, смотрит в камеру">${esc(n.lastEdit||'')}</textarea>
@@ -1105,7 +1109,8 @@ async function llmJSON(prompt,onStatus){
   return parseJSON(txt)}
 function openGen(n){
   if(!n||n.t!=='p')return;
-  const c=wcfg();if(!c.key&&!c.proxy){openWset(()=>openGen(n));return}
+  if(!hasAuth()){openWset(()=>openGen(n));return}
+  const c=wcfg();
   const q=qOf(n),r=q?q.h/q.w:1;let st=n.sid?5:(c.style!=null?c.style:0);
   openSheet(`<h3>Нарисовать для секции</h3><p class="mute">Опишите кадр: кто, где, что делает, ракурс. Формат подстроится под секцию (${nearAR(r)}).</p>
   <textarea id="gp" rows="5" placeholder="Например: девушка в жёлтом плаще стоит под дождём у неоновой вывески, крупный план">${esc(n.prompt||'')}</textarea>
@@ -1140,15 +1145,17 @@ function openGen(n){
 function openWset(after){
   const c=wcfg();
   openSheet(`<h3>Wiro</h3>
-  <p class="mute">Ключи хранятся только на этом устройстве и никуда не отправляются, кроме Wiro. Их берут в wiro.ai, раздел Projects.</p>
+  ${ON_SERVER?'<p class="mute">Ключ Wiro хранится на сервере Netlify. Здесь нужен только пароль приложения, который вы задали в Netlify как APP_PASSWORD.</p><div class="fld"><label>Пароль приложения</label><input type="text" id="wpass" autocomplete="off" autocapitalize="off" spellcheck="false" value="'+esc(c.pass||'')+'"></div>':'<p class="mute">Ключи хранятся только на этом устройстве и никуда не отправляются, кроме Wiro. Их берут в wiro.ai, раздел Projects.</p>'}
+  <div${ON_SERVER?' hidden':''}>
   <div class="fld"><label>API key</label><input type="text" id="wk" autocomplete="off" autocapitalize="off" spellcheck="false" value="${esc(c.key||'')}"></div>
   <div class="fld"><label>API secret <span>если проект с подписью</span></label><input type="text" id="ws" autocomplete="off" autocapitalize="off" spellcheck="false" value="${esc(c.secret||'')}"></div>
+  </div>
   <div class="fld"><label>Модель для картинок</label><input type="text" id="wm" autocapitalize="off" spellcheck="false" value="${esc(c.model||IMG_DEF)}"></div>
   <div class="fld"><label>Модель для сценария</label><input type="text" id="wt" autocapitalize="off" spellcheck="false" value="${esc(c.tmodel||TXT_DEF)}"></div>
-  <div class="fld"><label>Адрес прокси <span>необязательно</span></label><input type="text" id="wp" autocapitalize="off" spellcheck="false" placeholder="https://…workers.dev" value="${esc(c.proxy||'')}"></div>
-  <p class="mute">Прокси нужен, только если Wiro не пустит запрос из браузера. Код прокси лежит в репозитории, в папке proxy.</p>
+  <div${ON_SERVER?' hidden':''}><div class="fld"><label>Адрес прокси <span>необязательно</span></label><input type="text" id="wp" autocapitalize="off" spellcheck="false" placeholder="https://…workers.dev" value="${esc(c.proxy||'')}"></div>
+  <p class="mute">Прокси нужен, только если Wiro не пустит запрос из браузера. Код прокси лежит в репозитории, в папке proxy.</p></div>
   <button class="btn" id="wok">Сохранить</button><button class="btn sec" data-close>Отмена</button>`);
-  $('#wok').onclick=()=>{const cc=wcfg();cc.key=$('#wk').value.trim();cc.secret=$('#ws').value.trim();cc.model=$('#wm').value.trim()||IMG_DEF;cc.tmodel=$('#wt').value.trim()||TXT_DEF;cc.proxy=$('#wp').value.trim();wput(cc);onClose=null;sheet.classList.remove('open');toast('Сохранено');if(after)after()}}
+  $('#wok').onclick=()=>{const cc=wcfg();if($('#wpass'))cc.pass=$('#wpass').value.trim();cc.key=$('#wk').value.trim();cc.secret=$('#ws').value.trim();cc.model=$('#wm').value.trim()||IMG_DEF;cc.tmodel=$('#wt').value.trim()||TXT_DEF;cc.proxy=$('#wp').value.trim();wput(cc);onClose=null;sheet.classList.remove('open');toast('Сохранено');if(after)after()}}
 if(!INCLAUDE){const w=$('#wset');w.hidden=false;w.innerHTML=ic('gear');w.onclick=()=>openWset()}
 
 /* ---------- сценарий ---------- */
@@ -1255,7 +1262,7 @@ async function drawPage(sp){
   return{ok,fail,lastErr,total:todo.length}}
 async function busy(fn){
   if(storyBusy){toast('Подождите, предыдущая задача ещё идёт');return}
-  const c=wcfg();if(!c.key&&!c.proxy){openWset(()=>busy(fn));return}
+  if(!hasAuth()){openWset(()=>busy(fn));return}
   storyBusy=true;storyView();
   try{await fn()}catch(e){toast((e&&e.message)||'Не получилось',6000)}
   finally{storyBusy=false;sStat('');storyView()}}

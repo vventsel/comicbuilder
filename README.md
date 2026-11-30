@@ -19,7 +19,16 @@
 
 Проекты хранятся в памяти браузера на устройстве (IndexedDB).
 
-## Wiro
+## Запуск на Netlify (рекомендуется)
+
+Wiro не принимает запросы прямо из браузера, поэтому приложение ходит в Wiro через серверную функцию `netlify/functions/wiro.mjs`.
+
+1. Netlify → Add new site → Import an existing project → GitHub → `comicbuilder`. Настройки сборки подтянутся из `netlify.toml`.
+2. Site configuration → Environment variables: `WIRO_KEY`, `WIRO_SECRET` (если проект с подписью), `APP_PASSWORD`.
+3. Deploys → Trigger deploy.
+4. Откройте адрес `*.netlify.app`, в настройках приложения введите пароль приложения.
+
+## Wiro (без сервера)
 
 Ключ и секрет проекта Wiro вводятся в приложении (шестерёнка на стартовом экране) и хранятся только на устройстве.
 
