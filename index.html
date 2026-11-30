@@ -1217,7 +1217,11 @@ function textToLines(t){
 let storyBusy=false;
 function sStat(t){const el=$('#sst');if(el){el.textContent=t||'';el.classList.toggle('on',!!t)}if(!$('#story').classList.contains('on')){if(t)toast(t,0);else $('#toast').classList.remove('on')}}
 function charsBlock(st){return st.chars.map(c=>`${c.name}: ${c.look}`).join('\n')}
-function outlineCtx(st){return st.pages.map(p=>`${p.n}. ${p.goal}`).join('\n')}
+const MARKS=[['tease','Намёки, декольте','откровенный наряд, глубокое декольте, флирт, намёки'],['tear','Рвётся одежда','одежда рвётся или соскальзывает'],['under','Бельё','героиня остаётся в белье'],['nude','Обнажение','героиня обнажена'],['sex','Секс','сцена секса']],XMARK=['nude','sex'];
+function noExplicit(st){return st.chars.some(c=>{const t=(c.look||'')+' '+(c.name||'');return/feral/i.test(t)||(/dragon|дракон|monster|монстр|beast|чудовищ/i.test(t)&&!/anthro/i.test(t))})}
+function marksOf(st,sp){const m=(sp.marks||[]).filter(k=>MARKS.some(x=>x[0]===k));return noExplicit(st)?m.filter(k=>!XMARK.includes(k)):m}
+function marksText(st,sp){return marksOf(st,sp).map(k=>MARKS.find(x=>x[0]===k)[2]).join('; ')}
+function outlineCtx(st){return st.pages.map(p=>{const m=marksText(st,p);return`${p.n}. ${p.goal}${m?` [обязательно: ${m}]`:''}`}).join('\n')}
 async function makeOutline(count,resume){
   const st=storyOf(S),cont=st.pages.length>0;let start=st.pages.length+1;
   if(resume){count=resume.count;start=resume.start}
@@ -1264,7 +1268,7 @@ ${charsBlock(st)||'(нет)'}
 ${outlineCtx(st)}
 ${prev&&prev.panels?`Предыдущая страница ${prev.n}, кадры и реплики:\n${prev.panels.map((p,k)=>`Кадр ${k+1}: ${p.scene}\n${linesToText(p.lines)}`).join('\n')}\n`:''}
 Напиши страницу ${sp.n}: ${sp.goal}
-Сделай от 4 до 7 кадров. Для каждого кадра:
+${marksText(st,sp)?`Обязательно покажи на этой странице, в кадрах и в промптах: ${marksText(st,sp)}. Не откладывай это на следующие страницы и не смягчай.${marksOf(st,sp).some(k=>XMARK.includes(k))?' Всё происходит между взрослыми антропоморфными персонажами по взаимному желанию.':''}\n`:''}${(sp.note||'').trim()?`Правка автора к этой странице (важнее плана, выполни точно): ${sp.note.trim()}\n`:''}Сделай от 4 до 7 кадров. Для каждого кадра:
 - "size": "wide" для широкого общего плана на всю ширину страницы, "main" для главного кадра момента, "normal" для обычного кадра, "insert" для маленького акцентного кадра
 Раскадровка:
 - Герои всегда крупные: занимают большую часть кадра по высоте. Кадры средние (по пояс, по колени) и крупные; общий план с маленькими фигурками и большим интерьером запрещён. Хорошо видны лица, позы, одежда, фигура. Без тёмных и мутных кадров.
@@ -1360,6 +1364,8 @@ function storyView(){
     const imgs=page?leaves(page.root).filter(n=>n.sid):[],have=imgs.filter(n=>n.img).length;
     return`<section class="sc" data-sp="${esc(sp.id)}"><h4>Страница ${sp.n}${page?`<span class="badge">в комиксе: стр. ${idx}, картинки ${have}/${imgs.length}</span>`:''}</h4>
     <textarea class="sm" data-g rows="2" placeholder="Что происходит на странице">${esc(sp.goal)}</textarea>
+    <div class="lbl">Что обязательно на этой странице</div><div class="chips sm" data-mk>${MARKS.map(([k,t])=>{const off=XMARK.includes(k)&&noExplicit(st);return`<button class="chip${(sp.marks||[]).includes(k)&&!off?' on':''}" data-m="${k}"${off?' disabled style="opacity:.35"':''}>${t}</button>`}).join('')}</div>
+    <div class="lbl">Правка к странице своими словами</div><textarea class="sm" data-nt rows="2" placeholder="Например: здесь она уже в белье, он впервые её целует">${esc(sp.note||'')}</textarea>
     ${(sp.panels||[]).map((p,k)=>`<div class="pnl" data-pn="${esc(p.id)}"><b>Кадр ${k+1}${{wide:' · широкий',main:' · главный',insert:' · акцент'}[p.size]||''}</b>
       <div class="lbl">Сцена</div><textarea class="sm" data-k="scene" rows="2">${esc(p.scene)}</textarea>
       <div class="lbl">Реплики: «Имя: текст», тип через косую: «Аня/мысль: …», «Подпись: …»</div><textarea class="sm" data-k="lines" rows="${Math.max(2,p.lines.length+1)}">${esc(linesToText(p.lines))}</textarea>
@@ -1421,6 +1427,10 @@ function storyView(){
   body.querySelectorAll('section[data-sp]').forEach(sec=>{
     const sp=st.pages.find(p=>p.id===sec.dataset.sp);if(!sp)return;
     sec.querySelector('[data-g]').oninput=e=>{sp.goal=e.target.value;save()};
+    sec.querySelector('[data-nt]').oninput=e=>{sp.note=e.target.value;save()};
+    sec.querySelector('[data-mk]').onclick=e=>{const c=e.target.closest('[data-m]');if(!c||c.disabled)return;const k=c.dataset.m;sp.marks=sp.marks||[];
+      const i=sp.marks.indexOf(k);if(i<0)sp.marks.push(k);else sp.marks.splice(i,1);c.classList.toggle('on',i<0);save();
+      if(sp.panels)toast('Отметки учтутся, когда нажмёте «Переписать кадры с ИИ»',3500)};
     sec.querySelectorAll('.pnl').forEach(d=>{const p=(sp.panels||[]).find(x=>x.id===d.dataset.pn);if(!p)return;
       d.querySelectorAll('[data-k]').forEach(t=>t.oninput=()=>{const k=t.dataset.k;if(k==='lines')p.lines=textToLines(t.value);else p[k]=t.value;save()})});
     sec.querySelectorAll('[data-act]').forEach(b=>b.onclick=()=>{
