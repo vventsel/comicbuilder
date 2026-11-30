@@ -1218,7 +1218,8 @@ let storyBusy=false;
 function sStat(t){const el=$('#sst');if(el){el.textContent=t||'';el.classList.toggle('on',!!t)}if(!$('#story').classList.contains('on')){if(t)toast(t,0);else $('#toast').classList.remove('on')}}
 function charsBlock(st){return st.chars.map(c=>`${c.name}: ${c.look}`).join('\n')}
 const MARKS=[['tease','Намёки, декольте','откровенный наряд, глубокое декольте, флирт, намёки'],['tear','Рвётся одежда','одежда рвётся или соскальзывает'],['under','Бельё','героиня остаётся в белье'],['nude','Обнажение','героиня обнажена'],['sex','Секс','сцена секса']],XMARK=['nude','sex'];
-function noExplicit(st){return st.chars.some(c=>{const t=(c.look||'')+' '+(c.name||'');return/feral/i.test(t)||(/dragon|дракон|monster|монстр|beast|чудовищ/i.test(t)&&!/anthro/i.test(t))})}
+function feralOf(st){return st.chars.filter(c=>{const t=(c.look||'')+' '+(c.name||'');return!/anthro|антропоморф|humanoid|гуманоид/i.test(t)&&/\bferal\b|dragon|дракон|monster|монстр|чудовищ/i.test(t)})}
+function noExplicit(st){return feralOf(st).length>0}
 function marksOf(st,sp){const m=(sp.marks||[]).filter(k=>MARKS.some(x=>x[0]===k));return noExplicit(st)?m.filter(k=>!XMARK.includes(k)):m}
 function marksText(st,sp){return marksOf(st,sp).map(k=>MARKS.find(x=>x[0]===k)[2]).join('; ')}
 function outlineCtx(st){return st.pages.map(p=>{const m=marksText(st,p);return`${p.n}. ${p.goal}${m?` [обязательно: ${m}]`:''}`}).join('\n')}
@@ -1364,7 +1365,7 @@ function storyView(){
     const imgs=page?leaves(page.root).filter(n=>n.sid):[],have=imgs.filter(n=>n.img).length;
     return`<section class="sc" data-sp="${esc(sp.id)}"><h4>Страница ${sp.n}${page?`<span class="badge">в комиксе: стр. ${idx}, картинки ${have}/${imgs.length}</span>`:''}</h4>
     <textarea class="sm" data-g rows="2" placeholder="Что происходит на странице">${esc(sp.goal)}</textarea>
-    <div class="lbl">Что обязательно на этой странице</div><div class="chips sm" data-mk>${MARKS.map(([k,t])=>{const off=XMARK.includes(k)&&noExplicit(st);return`<button class="chip${(sp.marks||[]).includes(k)&&!off?' on':''}" data-m="${k}"${off?' disabled style="opacity:.35"':''}>${t}</button>`}).join('')}</div>
+    <div class="lbl">Что обязательно на этой странице</div><div class="chips sm" data-mk>${MARKS.map(([k,t])=>{const off=XMARK.includes(k)&&noExplicit(st);return`<button class="chip${(sp.marks||[]).includes(k)&&!off?' on':''}" data-m="${k}"${off?' disabled style="opacity:.35"':''}>${t}</button>`}).join('')}</div>${noExplicit(st)?`<p class="mute" style="margin:6px 2px 0;font-size:13px">«Обнажение» и «Секс» выключены, потому что ${esc(feralOf(st).map(c=>c.name).join(', '))} описан как существо без человеческих черт. Если это ошибка, поправьте описание в разделе «Герои».</p>`:''}
     <div class="lbl">Правка к странице своими словами</div><textarea class="sm" data-nt rows="2" placeholder="Например: здесь она уже в белье, он впервые её целует">${esc(sp.note||'')}</textarea>
     ${(sp.panels||[]).map((p,k)=>`<div class="pnl" data-pn="${esc(p.id)}"><b>Кадр ${k+1}${{wide:' · широкий',main:' · главный',insert:' · акцент'}[p.size]||''}</b>
       <div class="lbl">Сцена</div><textarea class="sm" data-k="scene" rows="2">${esc(p.scene)}</textarea>
