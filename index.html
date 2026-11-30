@@ -1180,7 +1180,7 @@ function buildPage(sp){
   save();return page}
 async function drawPage(sp){
   const page=S.pages.find(p=>p.id===sp.pid)||buildPage(sp);
-  const L=layout(page),todo=L.panels.filter(q=>q.n.sid&&!q.n.img);let ok=0,fail=0,lastErr='';
+  const L=layout(page),todo=L.panels.filter(q=>q.n.sid&&!q.n.img&&(q.n.prompt||'').trim());let ok=0,fail=0,lastErr='';
   for(const [k,q] of todo.entries()){
     try{
       sStat(`Страница ${sp.n}: картинка ${k+1} из ${todo.length}…`);
@@ -1210,12 +1210,14 @@ function storyView(){
       <div class="lbl">Реплики: «Имя: текст», тип через косую: «Аня/мысль: …», «Подпись: …»</div><textarea class="sm" data-k="lines" rows="${Math.max(2,p.lines.length+1)}">${esc(linesToText(p.lines))}</textarea>
       <div class="lbl">Промпт картинки (англ.)</div><textarea class="sm" data-k="prompt" rows="3">${esc(p.prompt)}</textarea></div>`).join('')}
     <div class="row">
-      <button class="btn sec" data-act="write"${dis}>${sp.panels?'Переписать кадры':'Написать кадры'}</button>
-      ${sp.panels?`<button class="btn sec" data-act="build"${dis}>${page?'Обновить страницу':'Собрать страницу'}</button><button class="btn" data-act="draw"${dis}>${ic('spark')} ${have&&have===imgs.length?'Готово':'Нарисовать'}</button>`:''}
+      ${sp.panels?`<button class="btn" data-act="go"${dis}>${ic('spark')} ${page&&have&&have===imgs.length?'Обновить реплики и раскладку':page?'Утвердить и дорисовать':'Утвердить и нарисовать'}</button>`:''}
+      <button class="btn${sp.panels?' sec':''}" data-act="write"${dis}>${sp.panels?'Переписать кадры с ИИ':ic('spark')+' Написать кадры с ИИ'}</button>
+      <button class="btn sec" data-act="addp"${dis}>${ic('plus')} Кадр вручную</button>
       ${page?`<button class="btn sec" data-act="open">Открыть страницу</button>`:''}
       <button class="btn warn" data-act="delp"${dis}>Удалить из сценария</button>
     </div></section>`};
   body.innerHTML=`<div class="sst${storyBusy?' on':''}" id="sst">Работаю…</div>
+  ${st.pages.length?'':'<p class="mute" style="margin:10px 2px 0">Как это работает: опишите идею и персонажей, ИИ напишет страницы по кадрам. Вы проверяете текст и промпты, затем «Утвердить и нарисовать» соберёт страницу с картинками и репликами.</p>'}
   <section class="sc"><h4>Идея комикса</h4><p class="mute">О чём история, жанр, настроение, чем всё должно закончиться.</p><textarea data-f="concept" rows="6">${esc(st.concept)}</textarea>
   <h4>Персонажи, мир, правила</h4><p class="mute">Кто есть кто, отношения, важные детали, что нельзя менять.</p><textarea data-f="bible" rows="5">${esc(st.bible)}</textarea>
   <h4>Внешность для картинок</h4><p class="mute">Одна строка на персонажа по-английски. Добавляется в каждый промпт, чтобы герой выглядел одинаково.</p>
@@ -1245,6 +1247,12 @@ function storyView(){
     sec.querySelectorAll('[data-act]').forEach(b=>b.onclick=()=>{
       const a=b.dataset.act;
       if(a==='write')busy(async()=>{await writePage(sp);toast(`Страница ${sp.n} написана`)});
+      else if(a==='addp'){sp.panels=sp.panels||[];sp.panels.push({id:uid(),size:'normal',scene:'',prompt:'',chars:{},lines:[]});save();storyView()}
+      else if(a==='go')busy(async()=>{
+        if(!sp.panels.some(p=>p.prompt.trim()))throw new Error('Заполните промпт хотя бы у одного кадра');
+        buildPage(sp);const r=await drawPage(sp);
+        if(r.fail)toast(`Нарисовано ${r.ok} из ${r.total}. ${r.lastErr}`,7000);
+        else{const i=S.pages.findIndex(p=>p.id===sp.pid);if(i>=0){S.cur=i;storyBusy=false;sStat('');showEditor();toast('Страница готова. Проверьте кадры и реплики')}}});
       else if(a==='build'){const pg2=buildPage(sp);toast('Страница собрана');storyView();void pg2}
       else if(a==='draw')busy(async()=>{const r=await drawPage(sp);
         if(!r.total)toast('Все картинки уже есть. Перерисовать кадр можно в редакторе кнопкой «Нарисовать»');
