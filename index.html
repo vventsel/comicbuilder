@@ -1189,29 +1189,37 @@ async function makeOutline(count,resume){
   const st=storyOf(S),cont=st.pages.length>0;let start=st.pages.length+1;
   if(resume){count=resume.count;start=resume.start}
   const last=st.pages[st.pages.length-1];
-  const prompt=`Ты сценарист комиксов. Отвечай только JSON без пояснений и без markdown.
-Идея комикса:
-${st.concept||'(не задана)'}
-Персонажи, мир и правила от автора:
-${st.bible||'(не заданы)'}
-${cont?`Уже написанный план:\n${outlineCtx(st)}\n${last&&last.panels?`Последняя страница, реплики:\n${last.panels.map(p=>linesToText(p.lines)).join('\n')}\n`:''}Продолжи сюжет: придумай следующие ${count} страниц, номера с ${start} по ${start+count-1}.`:`Придумай план из ${count} страниц.`}
-Для каждой страницы 1-2 предложения по-русски: что на ней происходит. Сюжет развивается последовательно, страницы связаны.
-${cont&&st.chars.length?`Уже известные персонажи (не меняй их внешность): ${st.chars.map(c=>c.name).join(', ')}.`:''}
-Опиши по-английски одной строкой внешность каждого персонажа для генератора картинок (возраст, лицо, волосы, телосложение, одежда) и стиль рисовки.
+  const auto=!count;
+  const prompt=`Ты сценарист комиксов для взрослых читателей. Отвечай только JSON без пояснений и без markdown.
+Текст автора (идея, персонажи, сюжет; может быть в свободной форме, со списками и пометками):
+${st.concept||'(не задан)'}
+${st.bible?`Дополнительно от автора (персонажи, мир, правила):\n${st.bible}\n`:''}${cont?`Уже написанный план:\n${outlineCtx(st)}\n${last&&last.panels?`Последняя страница, реплики:\n${last.panels.map(p=>linesToText(p.lines)).join('\n')}\n`:''}Продолжи сюжет: придумай следующие ${auto?'2-4':count} страниц, номера начиная с ${start}.`:auto?'Сам выбери число страниц от 3 до 6 так, чтобы были завязка, развитие, кульминация и развязка.':`Придумай план из ${count} страниц так, чтобы были завязка, развитие и кульминация.`}
+Правила:
+- Следуй тексту автора: его персонажам, событиям и кульминации. Ничего не смягчай и не заменяй.
+- Имена персонажей бери из текста автора дословно. Если имени нет, придумай короткое русское имя. Не используй слова вроде "Princess" или "Hero" вместо имени.
+- Если персонаж животное или антропоморфный зверь (лиса, кролик, тигр и т.п.), в look_en обязательно укажи вид (например "anthropomorphic fox woman"), цвет меха, хвост, уши.
+- Все персонажи взрослые. В look_en человекоподобного персонажа обязательно напиши "adult" и возраст не меньше 21 года, например "adult, 25 years old".
+- look_en: одна строка по-английски: вид, возраст, телосложение, лицо, волосы или мех, одежда, отличительные детали.
+- style_en: стиль рисовки по-английски, одной строкой.
+- bible_ru: кратко по-русски кто есть кто, отношения, мир, важные детали.
+- Для каждой страницы 1-2 предложения по-русски: что на ней происходит. Страницы связаны и идут по порядку.
+${cont&&st.chars.length?`Уже известные персонажи (не меняй их имена и внешность): ${st.chars.map(c=>c.name).join(', ')}.`:''}
 Формат ответа:
-{"style_en":"...","characters":[{"name":"Имя","look_en":"..."}],"pages":[{"n":${start},"goal":"..."}]}`;
+{"title":"...","style_en":"...","bible_ru":"...","characters":[{"name":"Имя","look_en":"..."}],"pages":[{"n":${start},"goal":"..."}]}`;
   const j=await llmJSON(prompt,s=>sStat('План: '+s+'…'),resume||{kind:'outline',count,start});
   if(!st.styleEn&&j.style_en)st.styleEn=String(j.style_en);
+  if(!st.bible&&j.bible_ru)st.bible=String(j.bible_ru);
+  if(j.title&&/^Комикс \d+$/.test(S.name||''))S.name=String(j.title).slice(0,60);
   for(const c of(Array.isArray(j.characters)?j.characters:[])){
     const name=String(c&&c.name||'').trim();if(!name)continue;
     if(!st.chars.some(x=>x.name.toLowerCase()===name.toLowerCase()))st.chars.push({name,look:String(c.look_en||c.look||'')})}
   const added=[];
-  (Array.isArray(j.pages)?j.pages:[]).slice(0,count).forEach((p,i)=>{const sp={id:uid(),n:start+i,goal:String(p&&p.goal||''),panels:null,pid:null};st.pages.push(sp);added.push(sp)});
+  (Array.isArray(j.pages)?j.pages:[]).slice(0,count||8).forEach((p,i)=>{const sp={id:uid(),n:start+i,goal:String(p&&p.goal||''),panels:null,pid:null};st.pages.push(sp);added.push(sp)});
   if(!added.length)throw new Error('Модель не вернула страницы. Попробуйте ещё раз');
   save();return added}
 async function writePage(sp,resume){
   const st=storyOf(S),i=st.pages.indexOf(sp),prev=st.pages[i-1];
-  const prompt=`Ты сценарист комиксов. Отвечай только JSON без пояснений и без markdown. Пиши по-русски, кроме поля prompt.
+  const prompt=`Ты сценарист комиксов для взрослых читателей. Отвечай только JSON без пояснений и без markdown. Пиши по-русски, кроме поля prompt. Все персонажи взрослые.
 Идея комикса:
 ${st.concept||'(не задана)'}
 Персонажи, мир и правила от автора:
@@ -1225,7 +1233,7 @@ ${prev&&prev.panels?`Предыдущая страница ${prev.n}, кадры
 Сделай от 3 до 6 кадров. Для каждого кадра:
 - "size": "wide" для ключевого широкого кадра, иначе "normal"
 - "scene": что происходит, по-русски, 1-2 предложения
-- "prompt": описание кадра по-английски для генератора картинок: кто в кадре по именам, позы, действие, место, свет, ракурс. Без текста и надписей на картинке.
+- "prompt": описание кадра по-английски для генератора картинок: кто в кадре (имя из списка и коротко вид, например "Лиса, adult anthropomorphic fox woman"), позы, действие, место, свет, ракурс. Следуй тексту автора, ничего не смягчай. Без текста и надписей на картинке.
 - "loc": короткое название места действия; если кадр в том же месте, что и предыдущий, повтори то же название слово в слово
 - "chars": где стоит каждый персонаж в кадре, {"Имя":"left"|"center"|"right"}
 - "lines": реплики в порядке чтения, от 0 до 3, короткие: [{"who":"Имя или narrator","text":"...","type":"speech"|"thought"|"shout"|"whisper"|"caption"}]
@@ -1300,27 +1308,28 @@ function storyView(){
       <button class="btn warn" data-act="delp"${dis}>Удалить из сценария</button>
     </div></section>`};
   body.innerHTML=`<div class="sst${storyBusy?' on':''}" id="sst">Работаю…</div>
-  ${st.pages.length?'':'<p class="mute" style="margin:10px 2px 0">Как это работает: опишите идею и персонажей, ИИ напишет страницы по кадрам. Вы проверяете текст и промпты, затем «Утвердить и нарисовать» соберёт страницу с картинками и репликами.</p>'}
-  <section class="sc"><h4>Идея комикса</h4><p class="mute">О чём история, жанр, настроение, чем всё должно закончиться.</p><textarea data-f="concept" rows="6">${esc(st.concept)}</textarea>
-  <h4>Персонажи, мир, правила</h4><p class="mute">Кто есть кто, отношения, важные детали, что нельзя менять.</p><textarea data-f="bible" rows="5">${esc(st.bible)}</textarea>
+  ${st.pages.length?'':'<p class="mute" style="margin:10px 2px 0">Как это работает: вставьте текст комикса и нажмите кнопку внизу. ИИ разберёт героев и напишет страницы по кадрам с репликами и промптами. Вы проверяете, затем «Утвердить и нарисовать» соберёт страницу с картинками.</p>'}
+  <section class="sc"><h4>Текст комикса</h4><p class="mute">Вставьте всё одним текстом: персонажи, завязка, кульминация, любые пометки. Приложение само разберёт героев, их внешность и сюжет.</p><textarea data-f="concept" rows="9" placeholder="Название&#10;• Персонаж: …&#10;• Завязка: …&#10;• Кульминация: …">${esc(st.concept)}</textarea>
+  <details${st.bible||st.chars.length?' open':''}><summary class="mute" style="margin:4px 0 10px">Разобранное: персонажи, внешность, стиль (можно поправить)</summary>
+  <h4>Персонажи, мир, правила</h4><p class="mute">Заполнится автоматически. Можно дописать, что нельзя менять.</p><textarea data-f="bible" rows="5">${esc(st.bible)}</textarea>
   <h4>Внешность для картинок</h4><p class="mute">Одна строка на персонажа по-английски. Добавляется в каждый промпт, чтобы герой выглядел одинаково.</p>
   <div id="chl">${st.chars.map((c,i)=>`<div class="chr" data-ci="${i}"><div><input type="text" data-c="name" value="${esc(c.name)}" placeholder="Имя"><textarea class="sm" data-c="look" rows="2" placeholder="25 y.o. woman, red shoulder-length hair, green jacket">${esc(c.look)}</textarea></div><div style="display:flex;flex-direction:column;gap:6px"><button class="x" data-rmc aria-label="Удалить персонажа">${ic('x')}</button><button class="x" data-refc aria-label="Загрузить эталон" style="color:var(--ink);overflow:hidden;padding:0">${c.ref&&IM[c.ref]?`<img src="${esc(IM[c.ref].url)}" style="width:36px;height:36px;object-fit:cover">`:ic('img')}</button></div></div>`).join('')}</div>
   <p class="mute">Кнопка с картинкой: загрузить эталон героя из галереи. Ещё эталон можно назначить из любого кадра в редакторе.</p>
   <button class="btn sec" id="addc">${ic('plus')} Персонаж</button>
-  <h4 style="margin-top:14px">Стиль картинок</h4><textarea class="sm" data-f="styleEn" rows="2" placeholder="gritty comic book art, bold ink lines, muted colors">${esc(st.styleEn)}</textarea></section>
+  <h4 style="margin-top:14px">Стиль картинок</h4><textarea class="sm" data-f="styleEn" rows="2" placeholder="gritty comic book art, bold ink lines, muted colors">${esc(st.styleEn)}</textarea></details></section>
   ${st.pages.map(pageHTML).join('')}
   <section class="sc"><h4>${st.pages.length?'Продолжить сюжет':'Начать'}</h4><p class="mute">${st.pages.length?'Модель получит идею, персонажей, весь план и последнюю страницу и напишет следующие страницы.':'Модель составит план страниц и напишет кадры с репликами для каждой.'}</p>
-  <div class="row"><div class="stepper"><button id="pm" aria-label="Меньше">−</button><span id="pc">${st.addN||3}</span><button id="pp" aria-label="Больше">+</button></div><span class="mute">стр.</span></div>
-  <button class="btn" id="gen"${dis}>${ic('spark')} ${st.pages.length?'Написать продолжение':'Придумать план и страницы'}</button></section>`;
+  <div class="row"><div class="stepper"><button id="pm" aria-label="Меньше">−</button><span id="pc">${st.addN?st.addN:'Авто'}</span><button id="pp" aria-label="Больше">+</button></div><span class="mute">${st.addN?'стр.':'ИИ сам выберет число страниц'}</span></div>
+  <button class="btn" id="gen"${dis}>${ic('spark')} ${st.pages.length?'Написать продолжение':'Разобрать текст и написать страницы'}</button></section>`;
   body.scrollTop=y;
   body.querySelectorAll('[data-f]').forEach(t=>t.oninput=()=>{st[t.dataset.f]=t.value;save()});
   body.querySelectorAll('.chr').forEach(r=>{const c=st.chars[+r.dataset.ci];r.querySelectorAll('[data-c]').forEach(t=>t.oninput=()=>{c[t.dataset.c]=t.value;save()});r.querySelector('[data-rmc]').onclick=()=>{st.chars.splice(st.chars.indexOf(c),1);save();storyView()};r.querySelector('[data-refc]').onclick=()=>{const fi=document.createElement('input');fi.type='file';fi.accept='image/*';fi.onchange=async()=>{const f=fi.files[0];if(!f)return;try{c.ref=await loadImg(f);save();storyView();toast('Эталон загружен')}catch(e){toast('Не удалось открыть фото')}};fi.click()}});
   $('#addc').onclick=()=>{st.chars.push({name:'',look:''});save();storyView()};
-  $('#pm').onclick=()=>{st.addN=Math.max(1,(st.addN||3)-1);storyView()};
-  $('#pp').onclick=()=>{st.addN=Math.min(12,(st.addN||3)+1);storyView()};
+  $('#pm').onclick=()=>{st.addN=Math.max(0,(st.addN||0)-1);storyView()};
+  $('#pp').onclick=()=>{st.addN=Math.min(12,(st.addN||0)+1);storyView()};
   $('#gen').onclick=()=>busy(async()=>{
-    if(!st.concept.trim()&&!st.pages.length){toast('Сначала опишите идею комикса');return}
-    const added=await makeOutline(st.addN||3);storyView();
+    if(!st.concept.trim()&&!st.pages.length){toast('Сначала вставьте текст комикса');return}
+    const added=await makeOutline(st.addN||0);storyView();
     for(const sp of added){await writePage(sp);storyView()}
     toast('Сценарий готов. Проверьте и соберите страницы')});
   body.querySelectorAll('section[data-sp]').forEach(sec=>{
