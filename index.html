@@ -1227,7 +1227,8 @@ ${st.bible?`Дополнительно от автора (персонажи, м
 Правила:
 - Следуй тексту автора: его персонажам, событиям и кульминации. Ничего не смягчай и не заменяй.
 - Имена персонажей бери из текста автора дословно. Если имени нет, придумай короткое русское имя. Не используй слова вроде "Princess" или "Hero" вместо имени.
-- Если персонаж животное или антропоморфный зверь (лиса, кролик, тигр и т.п.), в look_en обязательно укажи вид (например "anthropomorphic fox woman"), цвет меха, хвост, уши.
+- Если персонаж антропоморфный зверь (лиса, кролик, тигр и т.п., ходит на двух ногах, одет), в look_en обязательно укажи вид (например "anthropomorphic fox woman"), цвет меха, хвост, уши.
+- Если персонаж чудовище или существо без человеческих черт (дракон, монстр, зверь), в look_en начни с "feral", укажи природное строение (например "feral four-legged dragon, natural dragon anatomy, not anthropomorphic, not humanoid").
 - Все персонажи взрослые. В look_en человекоподобного персонажа обязательно напиши "adult" и возраст не меньше 21 года, например "adult, 25 years old".
 - look_en: одна строка по-английски: вид, возраст, телосложение, лицо, волосы или мех, одежда, отличительные детали.
 - style_en: стиль рисовки по-английски, одной строкой. Если автор не указал стиль, напиши: "${ARTS[0][1]}".
@@ -1442,11 +1443,11 @@ function storyView(){
     })});
 }
 const st0=()=>storyOf(S);
-function heroPrompt(c){const st=storyOf(S);const big=/dragon|дракон|giant|monster|монстр/i.test(c.look+c.name);
-  return`${styleOf(st)}. Character design sheet of ${c.name}: ${c.look}. ${big?'Full body side view, whole creature visible':'Full body, front view, standing, whole figure visible from head to feet'}, simple flat pastel background. Single character only, no other characters, no text, no letters.`}
+function heroPrompt(c){const st=storyOf(S);const big=/dragon|дракон|giant|monster|монстр|feral/i.test(c.look+c.name),feral=big&&!/anthro/i.test(c.look);
+  return`${styleOf(st)}. Character design sheet of ${c.name}: ${c.look}. ${big?'Full body side view, whole creature visible'+(feral?', feral creature on four legs, natural anatomy, not anthropomorphic, not humanoid':''):'Full body, front view, standing, whole figure visible from head to feet'}, simple flat pastel background. Single character only, no other characters, no text, no letters.`}
 async function heroPromptAI(c){
   const st=storyOf(S);if(!st.promptSample||!st.promptSample.trim())return heroPrompt(c);
-  try{const tk=await runTask(txtModel(),{prompt:`Вот образец промпта для генератора картинок, который даёт нужный автору стиль:\n${st.promptSample}\n\nНапиши по-английски промпт в той же манере и структуре: картинка-эталон персонажа в полный рост на простом фоне, один персонаж, без текста. Стилевые слова и технические теги из образца повтори дословно. Персонаж: ${c.name}: ${c.look}. Ответь только текстом промпта.`,enableThinking:'false'},s=>sStat('Эталон: пишу промпт, '+s+'…'),120);
+  try{const tk=await runTask(txtModel(),{prompt:`Вот образец промпта для генератора картинок, который даёт нужный автору стиль:\n${st.promptSample}\n\nНапиши по-английски промпт в той же манере и структуре: картинка-эталон персонажа в полный рост на простом фоне, один персонаж, без текста. Стилевые слова и технические теги из образца повтори дословно. Персонаж: ${c.name}: ${c.look}. Если персонаж существо без человеческих черт (дракон, монстр, зверь без одежды), рисуй его в природном облике: на четырёх лапах, природная анатомия, not anthropomorphic, not humanoid, даже если в образце другие персонажи антропоморфные. Ответь только текстом промпта.`,enableThinking:'false'},s=>sStat('Эталон: пишу промпт, '+s+'…'),120);
     const t=llmText(tk).replace(/^["'`]+|["'`]+$/g,'').trim();return t||heroPrompt(c)}catch(e){return heroPrompt(c)}}
 async function genHero(c,extra){
   sStat('Эталон: '+c.name+'…');
