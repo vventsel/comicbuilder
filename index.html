@@ -65,6 +65,15 @@ textarea:focus,input[type=text]:focus{outline:2px solid var(--acc);outline-offse
 .chr input{margin-bottom:6px}
 .chr .x{width:36px;height:36px;border:0;border-radius:8px;background:var(--hov);color:#ff8a7a;display:grid;place-items:center}
 .chr .x svg{width:16px;height:16px}
+.hero{display:grid;grid-template-columns:96px minmax(0,1fr);gap:12px;padding:12px 0;border-top:1px dashed var(--line)}
+.hero:first-child{border-top:0}
+.hthumb{position:relative;width:96px;height:128px;border-radius:10px;border:1px solid var(--line);background:#15161c;overflow:hidden;padding:0;display:grid;place-items:center;color:var(--mute)}
+.hthumb img{width:100%;height:100%;object-fit:cover;display:block}
+.hok{position:absolute;right:4px;top:4px;width:22px;height:22px;border-radius:50%;background:#3ecf7a;color:#fff;font-size:13px;font-weight:700;display:grid;place-items:center}
+.hbody input{margin-bottom:6px}
+.hbtns{display:flex;flex-wrap:wrap;gap:6px}
+.hbtns .chip{height:34px;padding:0 10px;font-size:13px}
+.hbtns .chip svg{width:16px;height:16px}
 .badge{display:inline-block;font-size:11px;color:var(--mute);border:1px solid var(--line);border-radius:6px;padding:2px 6px;margin-left:6px;font-weight:500}
 .empty{grid-column:1/-1;color:var(--mute);font-size:14px;margin:4px 0 0}
 /* editor */
@@ -1324,26 +1333,38 @@ function storyView(){
   <section class="sc"><h4>Текст комикса</h4><p class="mute">Вставьте всё одним текстом: персонажи, завязка, кульминация, любые пометки. Приложение само разберёт героев, их внешность и сюжет.</p><textarea data-f="concept" rows="9" placeholder="Название&#10;• Персонаж: …&#10;• Завязка: …&#10;• Кульминация: …">${esc(st.concept)}</textarea>
   <details${st.bible||st.chars.length?' open':''}><summary class="mute" style="margin:4px 0 10px">Разобранное: персонажи, внешность, стиль (можно поправить)</summary>
   <h4>Персонажи, мир, правила</h4><p class="mute">Заполнится автоматически. Можно дописать, что нельзя менять.</p><textarea data-f="bible" rows="5">${esc(st.bible)}</textarea>
-  <h4>Внешность для картинок</h4><p class="mute">Одна строка на персонажа по-английски. Добавляется в каждый промпт, чтобы герой выглядел одинаково.</p>
-  <div id="chl">${st.chars.map((c,i)=>`<div class="chr" data-ci="${i}"><div><input type="text" data-c="name" value="${esc(c.name)}" placeholder="Имя"><textarea class="sm" data-c="look" rows="2" placeholder="25 y.o. woman, red shoulder-length hair, green jacket">${esc(c.look)}</textarea></div><div style="display:flex;flex-direction:column;gap:6px"><button class="x" data-rmc aria-label="Удалить персонажа">${ic('x')}</button><button class="x" data-refc aria-label="Загрузить эталон" style="color:var(--ink);overflow:hidden;padding:0">${c.ref&&IM[c.ref]?`<img src="${esc(IM[c.ref].url)}" style="width:36px;height:36px;object-fit:cover">`:ic('img')}</button></div></div>`).join('')}</div>
-  <p class="mute">Кнопка с картинкой: загрузить эталон героя из галереи. Ещё эталон можно назначить из любого кадра в редакторе.</p>
-  <button class="btn sec" id="addc">${ic('plus')} Персонаж</button>
   <h4 style="margin-top:14px">Стиль картинок</h4><textarea class="sm" data-f="styleEn" rows="2" placeholder="gritty comic book art, bold ink lines, muted colors">${esc(st.styleEn)}</textarea></details></section>
+  ${st.chars.length||st.pages.length?`<section class="sc"><h4>Герои ${st.chars.length?`<span class="badge">утверждено ${st.chars.filter(c=>c.ok).length} из ${st.chars.length}</span>`:''}</h4>
+  <p class="mute">Утвердите внешность до картинок страниц. Эталон уходит референсом в каждый кадр с этим героем, так он выглядит одинаково.</p>
+  <div id="chl">${st.chars.map((c,i)=>`<div class="hero" data-ci="${i}">
+    <button class="hthumb" data-view aria-label="Открыть эталон">${c.ref&&IM[c.ref]?`<img src="${esc(IM[c.ref].url)}" alt="">`:ic('img')}${c.ok?'<span class="hok">✓</span>':''}</button>
+    <div class="hbody"><input type="text" data-c="name" value="${esc(c.name)}" placeholder="Имя"><textarea class="sm" data-c="look" rows="3" placeholder="adult, 25 years old, anthropomorphic fox woman, orange fur…">${esc(c.look)}</textarea>
+    <div class="hbtns"><button class="chip" data-hgen${dis}>${c.ref?'Перерисовать':'Нарисовать'}</button>${c.ref?`<button class="chip" data-hedit${dis}>Правка</button><button class="chip${c.ok?' on':''}" data-hok>${c.ok?'Утверждён':'Утвердить'}</button>`:''}<button class="chip" data-refc>Из галереи</button><button class="chip" data-rmc aria-label="Удалить героя">${ic('x')}</button></div></div></div>`).join('')}</div>
+  <div class="row"><button class="btn sec" id="addc">${ic('plus')} Герой</button>${st.chars.some(c=>!c.ref)?`<button class="btn" id="hall"${dis}>${ic('spark')} Нарисовать всех без эталона</button>`:''}</div></section>`:''}
   ${st.pages.map(pageHTML).join('')}
   <section class="sc"><h4>${st.pages.length?'Продолжить сюжет':'Начать'}</h4><p class="mute">${st.pages.length?'Модель получит идею, персонажей, весь план и последнюю страницу и напишет следующие страницы.':'Модель составит план страниц и напишет кадры с репликами для каждой.'}</p>
   <div class="row"><div class="stepper"><button id="pm" aria-label="Меньше">−</button><span id="pc">${st.addN?st.addN:'Авто'}</span><button id="pp" aria-label="Больше">+</button></div><span class="mute">${st.addN?'стр.':'ИИ сам выберет число страниц'}</span></div>
   <button class="btn" id="gen"${dis}>${ic('spark')} ${st.pages.length?'Написать продолжение':'Разобрать текст и написать страницы'}</button></section>`;
   body.scrollTop=y;
   body.querySelectorAll('[data-f]').forEach(t=>t.oninput=()=>{st[t.dataset.f]=t.value;save()});
-  body.querySelectorAll('.chr').forEach(r=>{const c=st.chars[+r.dataset.ci];r.querySelectorAll('[data-c]').forEach(t=>t.oninput=()=>{c[t.dataset.c]=t.value;save()});r.querySelector('[data-rmc]').onclick=()=>{st.chars.splice(st.chars.indexOf(c),1);save();storyView()};r.querySelector('[data-refc]').onclick=()=>{const fi=document.createElement('input');fi.type='file';fi.accept='image/*';fi.onchange=async()=>{const f=fi.files[0];if(!f)return;try{c.ref=await loadImg(f);save();storyView();toast('Эталон загружен')}catch(e){toast('Не удалось открыть фото')}};fi.click()}});
-  $('#addc').onclick=()=>{st.chars.push({name:'',look:''});save();storyView()};
+  body.querySelectorAll('.hero').forEach(r=>{const c=st.chars[+r.dataset.ci];
+    r.querySelectorAll('[data-c]').forEach(t=>t.oninput=()=>{c[t.dataset.c]=t.value;if(t.dataset.c==='look')c.ok=false;save()});
+    r.querySelector('[data-rmc]').onclick=()=>{st.chars.splice(st.chars.indexOf(c),1);save();storyView()};
+    r.querySelector('[data-refc]').onclick=()=>{const fi=document.createElement('input');fi.type='file';fi.accept='image/*';fi.onchange=async()=>{const f=fi.files[0];if(!f)return;try{c.ref=await loadImg(f);c.ok=true;save();storyView();toast('Эталон загружен и утверждён')}catch(e){toast('Не удалось открыть фото')}};fi.click()};
+    r.querySelector('[data-view]').onclick=()=>{if(c.ref&&IM[c.ref])openSheet(`<h3>${esc(c.name)}</h3><div id="out"><img src="${esc(IM[c.ref].url)}" alt=""></div><button class="btn sec" data-close>Закрыть</button>`)};
+    r.querySelector('[data-hgen]').onclick=()=>busy(async()=>{await genHero(c);toast('Эталон готов. Посмотрите и утвердите')});
+    const he=r.querySelector('[data-hedit]');if(he)he.onclick=()=>openHeroEdit(c);
+    const hk=r.querySelector('[data-hok]');if(hk)hk.onclick=()=>{c.ok=!c.ok;save();storyView()};
+  });
+  const hall=$('#hall');if(hall)hall.onclick=()=>busy(async()=>{for(const c of st.chars.filter(x=>!x.ref)){await genHero(c);storyView()}toast('Эталоны готовы. Посмотрите и утвердите')});
+  const addc=$('#addc');if(addc)addc.onclick=()=>{st.chars.push({name:'',look:''});save();storyView()};
   $('#pm').onclick=()=>{st.addN=Math.max(0,(st.addN||0)-1);storyView()};
   $('#pp').onclick=()=>{st.addN=Math.min(12,(st.addN||0)+1);storyView()};
   $('#gen').onclick=()=>busy(async()=>{
     if(!st.concept.trim()&&!st.pages.length){toast('Сначала вставьте текст комикса');return}
     const added=await makeOutline(st.addN||0);storyView();
     for(const sp of added){await writePage(sp);storyView()}
-    toast('Сценарий готов. Проверьте и соберите страницы')});
+    toast('Сценарий готов. Утвердите героев, затем рисуйте страницы',4000)});
   body.querySelectorAll('section[data-sp]').forEach(sec=>{
     const sp=st.pages.find(p=>p.id===sec.dataset.sp);if(!sp)return;
     sec.querySelector('[data-g]').oninput=e=>{sp.goal=e.target.value;save()};
@@ -1353,6 +1374,12 @@ function storyView(){
       const a=b.dataset.act;
       if(a==='write')busy(async()=>{await writePage(sp);toast(`Страница ${sp.n} написана`)});
       else if(a==='addp'){sp.panels=sp.panels||[];sp.panels.push({id:uid(),size:'normal',scene:'',prompt:'',chars:{},lines:[]});save();storyView()}
+      else if(a==='go'&&!sp.skipGate&&st.chars.some(c=>!c.ok)){
+        const left=st.chars.filter(c=>!c.ok).map(c=>c.name).join(', ');
+        openSheet(`<h3>Сначала утвердите героев</h3><p class="mute">Не утверждены: ${esc(left)}. С утверждёнными эталонами герои выглядят одинаково во всех кадрах, и переделок будет намного меньше.</p><button class="btn" id="g1">К героям</button><button class="btn sec" id="g2">Рисовать без эталонов</button>`);
+        $('#g1').onclick=()=>{closeSheet();const h=$('#chl');if(h)h.scrollIntoView({behavior:'smooth',block:'start'})};
+        $('#g2').onclick=()=>{closeSheet();sp.skipGate=true;b.click();sp.skipGate=false};
+      }
       else if(a==='go')busy(async()=>{
         if(!sp.panels.some(p=>p.prompt.trim()))throw new Error('Заполните промпт хотя бы у одного кадра');
         buildPage(sp);const r=await drawPage(sp);
@@ -1366,6 +1393,22 @@ function storyView(){
       else if(a==='delp'){if(!b.dataset.sure){b.dataset.sure=1;b.textContent='Точно? Нажмите ещё раз';return}st.pages.splice(st.pages.indexOf(sp),1);st.pages.forEach((p,k)=>p.n=k+1);save();storyView()}
     })});
 }
+function heroPrompt(c){const st=storyOf(S);const big=/dragon|дракон|giant|monster|монстр/i.test(c.look+c.name);
+  return`Character reference sheet of ${c.name}: ${c.look}. ${big?'Full body side view, whole creature visible':'Full body, front view, standing in a neutral pose, whole figure visible from head to feet'}, plain light grey background, even soft lighting. ${st.styleEn||''}. Single character only, no other characters, no text, no letters.`}
+async function genHero(c,extra){
+  sStat('Эталон: '+c.name+'…');
+  const refs=extra&&c.ref?[c.ref]:[];
+  const prompt=extra?`Edit the first reference image: ${await toEnglish(extra)}. Keep the same character design, plain background and art style. No text.`:heroPrompt(c);
+  const url=await generate(prompt,4/3,s=>sStat(`Эталон: ${c.name}, ${s}…`),refs,c);
+  const id=await loadImg(await fetchImg(url),url);
+  if(c.ref){c.hist=c.hist||[];c.hist.push(c.ref);if(c.hist.length>6)c.hist.shift()}
+  c.ref=id;c.ok=false;save()}
+function openHeroEdit(c){
+  openSheet(`<h3>Правка эталона: ${esc(c.name)}</h3><p class="mute">Напишите, что изменить: цвет меха, одежду, рост, причёску. Текущий эталон уйдёт основой.</p>
+  <textarea id="hep" rows="4" placeholder="Например: мех светлее, глаза зелёные, платье короче"></textarea>
+  <button class="btn" id="heg">${ic('spark')} Применить правку</button>${(c.hist||[]).length?'<button class="btn sec" id="heu">Вернуть прошлый эталон</button>':''}<button class="btn sec" data-close>Закрыть</button>`);
+  const u=$('#heu');if(u)u.onclick=()=>{c.ref=c.hist.pop();c.ok=false;save();closeSheet();storyView()};
+  $('#heg').onclick=()=>{const t=$('#hep').value.trim();if(!t){$('#hep').focus();return}closeSheet();busy(async()=>{await genHero(c,t);toast('Правка готова. Посмотрите и утвердите')})}}
 function showStory(){if(!S)return;['home','app'].forEach(v=>$('#'+v).classList.remove('on'));$('#story').classList.add('on');storyView();resumeStory()}
 function resumeStory(){
   const st=S&&S.story,p=st&&st.pending;if(!p||storyBusy)return;
@@ -1375,7 +1418,7 @@ function resumeStory(){
     else if(p.kind==='page'){const sp=st.pages.find(x=>x.id===p.spId);if(sp)await writePage(sp,p);else{st.pending=null;save()}}
     storyView();
     for(const sp of st.pages.filter(x=>!x.panels)){await writePage(sp);storyView()}
-    toast('Сценарий готов. Проверьте и утвердите')})}
+    toast('Сценарий готов. Утвердите героев, затем рисуйте страницы',4000)})}
 function showEditor(){$('#story').classList.remove('on');$('#app').classList.add('on');sel=null;selB=null;render()}
 $('#sback').onclick=showEditor;
 
