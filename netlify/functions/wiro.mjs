@@ -26,7 +26,7 @@ export default async (req) => {
     return new Response("not found", { status: 404 });
   }
   const key = env("WIRO_KEY");
-  if (!key) return Response.json({ result: false, errors: [{ message: "На сервере не задан WIRO_KEY" }] }, { status: 500 });
+  if (!key) return Response.json({ result: false, errors: [{ message: "На сервере не задан WIRO_KEY. Добавьте переменную в Netlify и перезапустите деплой" }] }, { status: 500 });
   const headers = { "x-api-key": key };
   const ct = req.headers.get("Content-Type");
   if (ct) headers["Content-Type"] = ct;
@@ -36,8 +36,18 @@ export default async (req) => {
     headers["x-nonce"] = nonce;
     headers["x-signature"] = crypto.createHmac("sha256", key).update(secret + nonce).digest("hex");
   }
-  const r = await fetch("https://api.wiro.ai/v1" + path, { method: "POST", headers, body: await req.arrayBuffer() });
-  return new Response(r.body, { status: r.status, headers: { "Content-Type": "application/json" } });
+  let r;
+  try {
+    r = await fetch("https://api.wiro.ai/v1" + path, { method: "POST", headers, body: await req.arrayBuffer() });
+  } catch (e) {
+    console.log("wiro fetch failed", path, String(e));
+    return Response.json({ result: false, errors: [{ message: "Сервер не достучался до Wiro: " + String(e).slice(0, 200) }] }, { status: 502 });
+  }
+  const text = await r.text();
+  if (!r.ok) console.log("wiro error", path, r.status, text.slice(0, 500));
+  let body = text;
+  try { JSON.parse(text); } catch { body = JSON.stringify({ result: false, errors: [{ message: `Wiro HTTP ${r.status}: ${text.slice(0, 300)}` }] }); }
+  return new Response(body, { status: r.status, headers: { "Content-Type": "application/json" } });
 };
 
 export const config = { path: "/api/wiro/*" };

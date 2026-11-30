@@ -1002,8 +1002,8 @@ async function wiro(path,body){
   let r;try{r=await fetch(base+path,{method:'POST',headers:h,body:isForm?body:JSON.stringify(body)})}catch(e){throw new Error(srv?'Сервер не отвечает, проверьте интернет':'Wiro не принимает запросы прямо из браузера. Нужен прокси, см. настройки')}
   const j=await r.json().catch(()=>null);
   if(r.status===401&&srv)throw new Error('Неверный пароль приложения. Введите его в настройках');
-  if(!r.ok||!j)throw new Error('Wiro ответил ошибкой '+r.status);
-  if(j.result===false){const e=(j.errors||[])[0];throw new Error('Wiro: '+(e&&(e.message||e.msg)||JSON.stringify(e)||'ошибка'))}
+  if(j&&j.result===false){const e=(j.errors||[])[0];throw new Error('Wiro ('+r.status+'): '+(e&&(e.message||e.msg)||JSON.stringify(e)||'ошибка'))}
+  if(!r.ok||!j)throw new Error('Wiro ответил ошибкой '+r.status+(j?': '+JSON.stringify(j).slice(0,200):''));
   return j}
 const ARS=[['1:1',1],['4:5',1.25],['3:4',4/3],['2:3',1.5],['9:16',16/9],['5:4',.8],['4:3',.75],['3:2',2/3],['16:9',9/16]];
 const nearAR=r=>ARS.reduce((a,b)=>Math.abs(Math.log(b[1]/r))<Math.abs(Math.log(a[1]/r))?b:a)[0];
