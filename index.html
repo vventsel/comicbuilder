@@ -521,7 +521,8 @@ function bar(){
     A.push(['bSm','Мельче','aminus'],['bLg','Крупнее','aplus'],['bNar','Уже','narrow'],['bWid','Шире','wide'],['bFront','Наверх','front'],['bDel','Удалить','del','del']);
   }else if(!n){
     tip='Нажмите на секцию. Ручки меняют размер.';
-    A=[...(INCLAUDE?[]:[['story','Сценарий','text','pri']]),['photo','Фото в пустые','img','pri'],['addZone','Зона','zone'],['placeAll','Расставить реплики','magic'],['tpl','Шаблон','tpl'],['set','Вид','set'],['flip','Зоны '+(zDir?'в ряд':'стопкой'),'flip'],['eq','Ровно','eq'],['dup','Копия стр.','copy']];
+    const miss=INCLAUDE?0:leaves(pg().root).filter(x=>x.sid&&(!x.img||x.pend||x.pendUrl)).length;
+    A=[...(miss?[['fill',`Дорисовать (${miss})`,'spark','pri']]:[]),...(INCLAUDE?[]:[['story','Сценарий','text','pri']]),['photo','Фото в пустые','img','pri'],['addZone','Зона','zone'],['placeAll','Расставить реплики','magic'],['tpl','Шаблон','tpl'],['set','Вид','set'],['flip','Зоны '+(zDir?'в ряд':'стопкой'),'flip'],['eq','Ровно','eq'],['dup','Копия стр.','copy']];
     if(S.pages.length>1)A.push(['delPage','Удалить стр.','del','del']);
   }else if(n.t==='p'){
     const has=n.img&&IM[n.img],nb=(n.bal||[]).length;
@@ -855,6 +856,8 @@ function run(a){
     case'cref':openCharRef(n);break;
     case'hist':act(()=>{const h=n.hist.pop();Object.assign(n,h)});toast('Вернул прошлую версию');break;
     case'story':showStory();break;
+    case'fill':{const sp=S.story&&S.story.pages.find(p=>p.pid===pg().id);if(!sp){toast('Страница не связана со сценарием');break}
+      busy(async()=>{const r=await drawPage(sp);render();if(r.fail)toast(`Нарисовано ${r.ok} из ${r.total}. ${r.lastErr}`,9000);else toast('Все кадры нарисованы. Не сворачивайте приложение, пока идёт генерация',4000)});break}
     case'place':{const q=qOf(n);if(q)act(()=>placePanel(q));break}
     case'placeAll':{draw();const qs=LAST.panels.filter(q=>(q.n.bal||[]).length&&(n===root||pathTo(q.n.id).includes(n)));if(!qs.length){toast('Реплик пока нет. Выберите секцию и нажмите «Реплика».');break}act(()=>qs.forEach(q=>placePanel(q)));toast('Реплики расставлены');break}
     case'r':case'b':case'l':case't':act(()=>insert(sel,a));break;
@@ -1116,7 +1119,7 @@ async function generate(prompt,r,onStatus,refs,n){
   else if(!R.length)t=await runTask(m,body,onStatus,150,onStart);
   else{
     const urls=R.map(x=>x.src).filter(Boolean);
-    if(urls.length===R.length){try{t=await runTask(m,{...body,inputImage:urls.length===1?urls[0]:urls},onStatus,150,onStart)}catch(e){if(/ключ|прокси|браузера|Сервер|пароль/i.test(e.message||''))throw e}}
+    if(urls.length===R.length){let started=false;try{t=await runTask(m,{...body,inputImage:urls.length===1?urls[0]:urls},onStatus,150,(a,b)=>{started=true;if(onStart)onStart(a,b)})}catch(e){if(started||/ключ|прокси|браузера|Сервер|пароль/i.test(e.message||''))throw e}}
     if(!t){const fd=new FormData();for(const k in body)fd.append(k,String(body[k]));R.forEach((x,i)=>fd.append('inputImage',x.blob,'ref'+i+'.jpg'));t=await runTask(m,fd,onStatus,150,onStart)}}
   }catch(e){if(n&&!/Сервер не отвечает/.test(e.message||'')){n.pend=null;save()}throw e}
   const u=findUrl(t.outputs);if(!u){if(n){n.pend=null;save()}throw new Error('Wiro не вернул картинку')}
@@ -1212,7 +1215,7 @@ function textToLines(t){
     if(/^подпись$/i.test(m[1].trim()))return{who:'narrator',text:m[3],type:'caption'};
     return{who:m[1].trim(),text:m[3],type:m[2]?NYT[m[2].toLowerCase()]:'speech'}})}
 let storyBusy=false;
-function sStat(t){const el=$('#sst');if(!el)return;el.textContent=t||'';el.classList.toggle('on',!!t)}
+function sStat(t){const el=$('#sst');if(el){el.textContent=t||'';el.classList.toggle('on',!!t)}if(!$('#story').classList.contains('on')){if(t)toast(t,0);else $('#toast').classList.remove('on')}}
 function charsBlock(st){return st.chars.map(c=>`${c.name}: ${c.look}`).join('\n')}
 function outlineCtx(st){return st.pages.map(p=>`${p.n}. ${p.goal}`).join('\n')}
 async function makeOutline(count,resume){
@@ -1336,7 +1339,7 @@ async function drawPage(sp){
       sStat(`Страница ${sp.n}: картинка ${k+1} из ${todo.length}…`);
       const refs=refsFor(q.n,page),url=await generate(q.n.prompt+(refs.length?'. Keep the same characters, outfits and location as in the reference images.':'')+(S.story&&S.story.styleRef&&refs.includes(S.story.styleRef)?' Match the art style of the last reference image (style reference only, not its characters).':''),q.h/q.w,s=>sStat(`Страница ${sp.n}: картинка ${k+1} из ${todo.length}${refs.length?' (референсов: '+refs.length+')':''}, ${s}…`),refs,q.n);
       const id=await loadImg(await fetchImg(url),url);genDone(q.n);Object.assign(q.n,{img:id,fit:'cover',z:1,cx:.5,cy:.5});
-      placePanel(q);ok++;save();storyView();
+      placePanel(q);ok++;save();storyView();if($('#app').classList.contains('on'))render();
     }catch(e){fail++;lastErr=e&&e.message||'';if(q.n.pend||q.n.pendUrl)lost.push(k+1);if(/ключ|прокси|браузера|пароль/i.test(lastErr))break}
   }
   if(lost.length)lastErr=`Кадр ${lost.join(', ')} уже нарисован в Wiro, но не загрузился (связь). Нажмите «Утвердить и дорисовать», он заберётся без повторной оплаты.`;
@@ -1344,7 +1347,7 @@ async function drawPage(sp){
 async function busy(fn){
   if(storyBusy){toast('Подождите, предыдущая задача ещё идёт');return}
   if(!hasAuth()){openWset(()=>busy(fn));return}
-  storyBusy=true;storyView();
+  storyBusy=true;storyView();if($('#app').classList.contains('on'))render();
   try{await fn()}catch(e){toast((e&&e.message)||'Не получилось',6000)}
   finally{storyBusy=false;sStat('');storyView()}}
 function storyView(){
