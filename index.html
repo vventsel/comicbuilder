@@ -1267,7 +1267,8 @@ ${prev&&prev.panels?`Предыдущая страница ${prev.n}, кадры
 Сделай от 4 до 7 кадров. Для каждого кадра:
 - "size": "wide" для широкого общего плана на всю ширину страницы, "main" для главного кадра момента, "normal" для обычного кадра, "insert" для маленького акцентного кадра
 Раскадровка:
-- Обычные кадры показывают героев в полный рост или по пояс: хорошо видны позы, одежда, фигура и разница в размерах персонажей. Без тёмных и мутных кадров.
+- Герои всегда крупные: занимают большую часть кадра по высоте. Кадры средние (по пояс, по колени) и крупные; общий план с маленькими фигурками и большим интерьером запрещён. Хорошо видны лица, позы, одежда, фигура. Без тёмных и мутных кадров.
+- "wide" максимум один на страницу, и в нём герои тоже крупные, а не точки на фоне интерьера.
 - На странице 1-2 акцентных кадра "insert": крупный план эмоции героини (глаза, румянец, слёзы, закушенная губа) или крупный план важной детали момента из текста автора (одежда, часть тела, рука, хвост, капли, рвущаяся ткань). Ставь "insert" сразу после того кадра, который он подчёркивает; тот кадр делай "main".
 - Акцентный кадр может быть без реплик или с короткой мыслью.
 - "scene": что происходит, по-русски, 1-2 предложения
@@ -1295,13 +1296,13 @@ ${st.promptSample&&st.promptSample.trim()?`- Образец промпта ав�
 function imgPrompt(st,pn){
   const names=Object.keys(pn.chars||{}),looks=st.chars.filter(c=>names.some(n=>n.toLowerCase()===c.name.toLowerCase())||new RegExp('\\b'+c.name.replace(/[.*+?^${}()|[\]\\]/g,'\\$&')+'\\b','i').test(pn.prompt));
   const insert=pn.size==='insert';
-  return[pn.prompt,looks.map(c=>`${c.name}: ${c.look}`).join('. '),styleOf(st),insert?'Close-up accent panel, tight framing on the key detail':'Clear readable composition, characters clearly visible with their outfits and body shapes, strong contrast between characters and background','Comic book panel. No text, no letters, no speech balloons.'].filter(Boolean).join('. ')}
+  return[pn.prompt,looks.map(c=>`${c.name}: ${c.look}`).join('. '),styleOf(st),insert?'Close-up accent panel, tight framing on the key detail':'Characters are large in the frame and fill most of the panel height, camera close to the characters, background secondary and simple, faces, outfits and body shapes clearly readable, strong contrast between characters and background, no tiny figures, no empty establishing shot','Comic book panel. No text, no letters, no speech balloons.'].filter(Boolean).join('. ')}
 function buildPage(sp){
   const st=storyOf(S),rows=[],buf=[];
   const flush=()=>{while(buf.length){const k=buf.length===3?3:Math.min(2,buf.length);rows.push({w:false,ps:buf.splice(0,k)})}};
   const PS=sp.panels;let ii=0;
   while(ii<PS.length){const p=PS[ii];
-    if(p.size==='wide'){flush();rows.push({w:true,ps:[p]});ii++;continue}
+    if(p.size==='wide'&&!rows.some(r=>r.w)){flush();rows.push({w:true,ps:[p]});ii++;continue}
     const ins=[];let j=ii+1;while(j<PS.length&&PS[j].size==='insert'&&ins.length<2){ins.push(PS[j]);j++}
     if(ins.length&&p.size!=='insert'){flush();rows.push({combo:true,main:p,ins});ii=j;continue}
     buf.push(p);ii++}
