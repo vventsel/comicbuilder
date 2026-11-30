@@ -1219,7 +1219,9 @@ function sStat(t){const el=$('#sst');if(el){el.textContent=t||'';el.classList.to
 function charsBlock(st){return st.chars.map(c=>`${c.name}: ${c.look}`).join('\n')}
 const MARKS=[['tease','Намёки, декольте','откровенный наряд, глубокое декольте, флирт, намёки'],['tear','Рвётся одежда','одежда рвётся или соскальзывает'],['under','Бельё','героиня остаётся в белье'],['nude','Обнажение','героиня обнажена'],['sex','Секс','сцена секса']],XMARK=['nude','sex'];
 function feralOf(st){return st.chars.filter(c=>{const t=(c.look||'')+' '+(c.name||'');return!/anthro|антропоморф|humanoid|гуманоид/i.test(t)&&/\bferal\b|dragon|дракон|monster|монстр|чудовищ/i.test(t)})}
-function noExplicit(st){return feralOf(st).length>0}
+// Блокировка Обнажения/Секса для героев-существ временно выключена (FERAL_LOCK=false). Чтобы включить, поставить true.
+const FERAL_LOCK=false;
+function noExplicit(st){return FERAL_LOCK&&feralOf(st).length>0}
 function marksOf(st,sp){const m=(sp.marks||[]).filter(k=>MARKS.some(x=>x[0]===k));return noExplicit(st)?m.filter(k=>!XMARK.includes(k)):m}
 function marksText(st,sp){return marksOf(st,sp).map(k=>MARKS.find(x=>x[0]===k)[2]).join('; ')}
 function outlineCtx(st){return st.pages.map(p=>{const m=marksText(st,p);return`${p.n}. ${p.goal}${m?` [обязательно: ${m}]`:''}`}).join('\n')}
